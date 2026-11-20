@@ -1,9 +1,10 @@
-// Menu action: pre-raid BiS lists of WoW Forever from wowtbc.gg, every listed item set to BIS for its spec.
-// Re-runnable: listed items are added once per Objets tab, and BIS only fills empty Statut cells.
+// Menu action: pre-raid BiS lists of WoW Forever from wowtbc.gg, per slot the chosen item as BIS and the next ones as ALT.
+// Re-runnable: listed items are added once per Objets tab, and a Statut is only written into an empty cell.
 var BIS_IMPORT_URL = 'https://wowtbc.gg/page-data/warcraftforever/bis-list/{slug}/page-data.json';
-var BIS_IMPORT_LEVEL = '60';
-// Items kept per list slot (wowtbc.gg lists them in no particular order).
-var BIS_IMPORT_PER_SLOT = 7;
+// The "Pre Raid" tab of the site (the other one, "pre-raid-realistic", leaves out the hardest items).
+var BIS_IMPORT_LIST = 'pre-raid';
+// Alternatives kept as ALT after the chosen item, per slot.
+var BIS_IMPORT_ALT_COUNT = 3;
 // PvP rank 13 and 14 rewards (Warlord / Field Marshal armour, High Warlord / Grand Marshal weapons) are left out.
 var BIS_IMPORT_EXCLUDED_PVP = /\b(High Warlord|Warlord|Field Marshal|Grand Marshal)'s\b/;
 
@@ -43,7 +44,7 @@ var BIS_IMPORT_SPECS = {
 var BIS_IMPORT_SLOTS = {
   'head': 'Tête', 'neck': 'Cou', 'shoulder': 'Épaules', 'back': 'Dos', 'chest': 'Torse', 'wrist': 'Poignets',
   'hands': 'Mains', 'waist': 'Taille', 'legs': 'Jambes', 'feet': 'Pieds', 'finger': 'Doigt', 'trinket': 'Bijou',
-  'two-hand': 'Arme', 'main hand': 'Arme', 'main-hand': 'Arme', 'one-hand': 'Arme',
+  'two-hand': 'Arme', 'main hand': 'Arme', 'main-hand': 'Arme', 'one-hand': 'Arme', 'weapon': 'Arme',
   'off hand': 'Main gauche', 'off-hand': 'Main gauche', 'held in off-hand': 'Main gauche',
   'ranged': 'Distance', 'thrown': 'Distance', 'relic': 'Relique'
 };
@@ -68,7 +69,7 @@ function importForeverBis_() {
   return summary;
 }
 
-// { items: { id: { name, slot, level } }, specs: { label: [id, ...] } } read from every spec page.
+// { items: { id: { name, slot, level } }, specs: { label: [{ id, statut }, ...] } } read from every spec page.
 function fetchForeverBisLists_() {
   var items = Object.create(null);
   var specs = Object.create(null);
@@ -83,40 +84,50 @@ function fetchForeverBisLists_() {
     } catch (error) {
       context = null;
     }
-    var caps = context && context.bisList && context.bisList.caps && context.bisList.caps[BIS_IMPORT_LEVEL];
-    if (!caps || !Array.isArray(context.gearData)) {
+    var lists = context && context.bisList && context.bisList[BIS_IMPORT_LIST] && context.bisList[BIS_IMPORT_LIST].gear;
+    if (!lists || !Array.isArray(context.gearData)) {
       throw new Error('la page wowtbc.gg ' + slug + ' a changé de format, rien n\'a été importé.');
     }
     var gear = Object.create(null);
     context.gearData.forEach(function (entry) { gear[entry.id] = entry; });
-    var ids = [];
-    Object.keys(caps).forEach(function (listSlot) {
-      (Array.isArray(caps[listSlot]) ? caps[listSlot] : []).filter(function (id) {
+    var statutById = Object.create(null);
+    var order = [];
+    // Slots like "finger 1", "trinket 2", "weapon", "off hand": each list starts with the chosen item.
+    Object.keys(lists).forEach(function (listSlot) {
+      var listKey = listSlot.replace(/\s+\d+$/, '');
+      (Array.isArray(lists[listSlot]) ? lists[listSlot] : []).filter(function (entry) {
+        var info = gear[entry && entry.id] || {};
+        return entry && typeof entry.id === 'number' &&
+          !(info.source_type === 'Honor Vendor' && BIS_IMPORT_EXCLUDED_PVP.test(String(info.name || entry.name || '')));
+      }).slice(0, 1 + BIS_IMPORT_ALT_COUNT).forEach(function (entry, index) {
+        var id = entry.id;
         var info = gear[id] || {};
-        return !(info.source_type === 'Honor Vendor' && BIS_IMPORT_EXCLUDED_PVP.test(String(info.name || '')));
-      }).slice(0, BIS_IMPORT_PER_SLOT).forEach(function (id) {
-        var info = gear[id] || {};
-        var slot = BIS_IMPORT_SLOTS[info.slot] || BIS_IMPORT_SLOTS[listSlot];
-        if (typeof id !== 'number' || !slot) {
+        // A one-hand weapon chosen for the off hand (dual wield) sits in Main gauche.
+        var slot = listKey === 'off hand' && info.slot === 'one-hand' ? 'Main gauche' : BIS_IMPORT_SLOTS[info.slot] || BIS_IMPORT_SLOTS[listKey];
+        if (!slot) {
           return;
         }
         if (!items[id]) {
           // Level from which the item can be obtained: required level, else quest level, else unknown (60).
           var other = info.other_stats || {};
           var level = Number(other.min_level) || Number(other.quest_level) || 60;
-          items[id] = { name: normalizeCellString_(info.name).trim(), slot: slot, level: level };
+          items[id] = { name: normalizeCellString_(info.name || entry.name).trim(), slot: slot, level: level };
         }
-        if (ids.indexOf(id) === -1) {
-          ids.push(id);
+        if (!statutById[id]) {
+          order.push(id);
+        }
+        // BIS in one list (e.g. second ring) wins over ALT in another.
+        if (index === 0 || statutById[id] !== 'BIS') {
+          statutById[id] = index === 0 ? 'BIS' : 'ALT';
         }
       });
     });
-    specs[BIS_IMPORT_SPECS[slug]] = ids;
+    specs[BIS_IMPORT_SPECS[slug]] = order.map(function (id) { return { id: id, statut: statutById[id] }; });
   });
   return { items: items, specs: specs };
 }
 
-// Per Objets tab: new rows below the last item (by slot, then acquisition level), and BIS in the empty Statut cells of listed items.
+// Per Objets tab: new rows below the last item (by slot, then acquisition level), and the Statut in the empty cells of listed items.
 function buildBisImportRequests_(spreadsheet, lists) {
   var requests = [];
   var addedTotal = 0;
@@ -143,29 +154,30 @@ function buildBisImportRequests_(spreadsheet, lists) {
     var listedBy = Object.create(null);
     var newIds = [];
     specs.forEach(function (spec, specIndex) {
-      (lists.specs[spec.label] || []).forEach(function (id) {
+      (lists.specs[spec.label] || []).forEach(function (entry) {
+        var id = entry.id;
         if (!listedBy[id]) {
-          listedBy[id] = [];
+          listedBy[id] = Object.create(null);
           if (rowIndexById[id] === undefined) {
             newIds.push(id);
           }
         }
-        listedBy[id].push(specIndex);
+        listedBy[id][specIndex] = entry.statut;
       });
     });
 
     var filled = 0;
     Object.keys(rowIndexById).forEach(function (id) {
-      (listedBy[id] || []).forEach(function (specIndex) {
+      Object.keys(listedBy[id] || {}).forEach(function (specIndex) {
         var row = rowIndexById[id];
-        var column = OBJETS_FIRST_SPEC_COLUMN + specIndex * 2;
+        var column = OBJETS_FIRST_SPEC_COLUMN + Number(specIndex) * 2;
         if (normalizeCellString_((rows[row] || [])[column]).trim()) {
           return;
         }
         requests.push({
           updateCells: {
             start: { sheetId: sheetId, rowIndex: row, columnIndex: column },
-            rows: [{ values: [{ userEnteredValue: { stringValue: 'BIS' } }] }],
+            rows: [{ values: [{ userEnteredValue: { stringValue: listedBy[id][specIndex] } }] }],
             fields: 'userEnteredValue'
           }
         });
@@ -189,7 +201,8 @@ function buildBisImportRequests_(spreadsheet, lists) {
               { userEnteredValue: { stringValue: lists.items[id].slot } }
             ];
             specs.forEach(function (spec, specIndex) {
-              values.push(listedBy[id].indexOf(specIndex) !== -1 ? { userEnteredValue: { stringValue: 'BIS' } } : {});
+              var statut = listedBy[id][specIndex];
+              values.push(statut ? { userEnteredValue: { stringValue: statut } } : {});
               values.push({});
             });
             return { values: values };
@@ -201,13 +214,13 @@ function buildBisImportRequests_(spreadsheet, lists) {
 
     addedTotal += newIds.length;
     filledTotal += filled;
-    lines.push(itemTab.name + ' : ' + newIds.length + ' objet(s) ajouté(s)' + (filled ? ', ' + filled + ' statut(s) BIS ajouté(s)' : '') + '.');
+    lines.push(itemTab.name + ' : ' + newIds.length + ' objet(s) ajouté(s)' + (filled ? ', ' + filled + ' statut(s) ajouté(s)' : '') + '.');
   });
 
   return {
     requests: requests,
-    summary: 'BiS pré-raid wowtbc.gg (niveau ' + BIS_IMPORT_LEVEL + ') importés : ' + addedTotal + ' objet(s) ajouté(s), ' +
-      filledTotal + ' statut(s) BIS ajouté(s) sur des objets déjà listés.\n' + lines.join('\n') +
+    summary: 'BiS pré-raid wowtbc.gg importés (BIS + ' + BIS_IMPORT_ALT_COUNT + ' ALT par emplacement, sans PvP rang 13/14) : ' +
+      addedTotal + ' objet(s) ajouté(s), ' + filledTotal + ' statut(s) ajouté(s) sur des objets déjà listés.\n' + lines.join('\n') +
       '\nLes statuts déjà remplis n\'ont pas été modifiés.'
   };
 }

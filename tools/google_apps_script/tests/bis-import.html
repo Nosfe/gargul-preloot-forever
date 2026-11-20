@@ -24,15 +24,17 @@
         { id: 102, name: 'Shield', slot: 'off hand' },
         { id: 103, name: 'Idol', slot: 'relic' }
       ];
+      // A wowtbc.gg slot list: the chosen item first, then its alternatives.
+      var list = function (ids) { return ids.map(function (id, index) { return { id: id, alternative: index > 0 }; }); };
       var pages = {
-        'arcane-mage': { head: [100], 'main-hand': [101] },
-        'frost-mage': { head: [100] },
-        'protection-warrior': { head: [100, 105], 'off-hand': [102], 'main-hand': [101] },
-        'balance-druid': { ranged: [103] }
+        'arcane-mage': { head: list([100]), weapon: list([101]) },
+        'frost-mage': { head: list([100]) },
+        'protection-warrior': { head: list([100, 105]), 'off hand': list([102]), weapon: list([101]) },
+        'balance-druid': { ranged: list([103]) }
       };
       var responses = function () {
         return Object.keys(BIS_IMPORT_SPECS).map(function (slug) {
-          return { statusCode: 200, body: { result: { pageContext: { bisList: { caps: { 20: { head: [999] }, 60: pages[slug] || {} } }, gearData: gear } } } };
+          return { statusCode: 200, body: { result: { pageContext: { bisList: { 'pre-raid-realistic': { gear: { head: list([999]) } }, 'pre-raid': { gear: pages[slug] || {} } }, gearData: gear } } } };
         });
       };
 
@@ -49,21 +51,22 @@
         writeCells_(idOf('Objets Caster DPS'), 3, OBJETS_FIRST_SPEC_COLUMN + 4, ['IMPACT', 30]);
 
         TracerHarness.setFetchResponses(responses());
-        contains(importForeverBis_(), '6 objet(s) ajouté(s), 1 statut(s) BIS ajouté(s)', 'summary counts added items and filled statuts');
+        contains(importForeverBis_(), '6 objet(s) ajouté(s), 1 statut(s) ajouté(s)', 'summary counts added items and filled statuts');
         equal(TracerHarness.getFetchLog().length, 28, 'one page per spec with a sheet column (no shockadin)');
         equal(TracerHarness.getFetchLog()[0].url, 'https://wowtbc.gg/page-data/warcraftforever/bis-list/protection-warrior/page-data.json', 'page data URL');
 
         var caster = rows('Objets Caster DPS');
-        equal(caster.map(function (row) { return row[0] + ':' + row[2]; }).join(','), '100:Tête,101:Arme,103:Relique', 'level 60 items only, below the existing row, slot from the item');
+        equal(caster.map(function (row) { return row[0] + ':' + row[2]; }).join(','), '100:Tête,101:Arme,103:Relique', 'Pre Raid list only, below the existing row, slot from the item');
         equal(statutOf(caster[0], 'Mage Arcanes') + '|' + statutOf(caster[0], 'Mage Givre') + '|' + caster[0][OBJETS_FIRST_SPEC_COLUMN + 5] + '|' + statutOf(caster[0], 'Mage Feu'),
           'BIS|IMPACT|30|', 'empty Statut filled with BIS, filled ones and unlisted specs untouched');
         equal(caster[1][1] + '|' + statutOf(caster[1], 'Mage Arcanes') + '|' + statutOf(caster[1], 'Mage Givre'), 'Dagger|BIS|', 'new item BIS only for the specs listing it');
         equal(statutOf(caster[2], 'Druide Équilibre'), 'BIS', 'relic for Balance');
         var tank = rows('Objets Tank');
         equal(tank.map(function (row) { return row[0] + ':' + row[2]; }).join(','), '105:Tête,100:Tête,101:Arme,102:Main gauche', 'Tank tab sorted in Emplacement order, then from the lowest acquisition level');
+        equal(tank[0][OBJETS_FIRST_SPEC_COLUMN] + '|' + tank[1][OBJETS_FIRST_SPEC_COLUMN], 'ALT|BIS', 'chosen item BIS, its alternative ALT');
 
         TracerHarness.setFetchResponses(responses());
-        contains(importForeverBis_(), '0 objet(s) ajouté(s), 0 statut(s) BIS', 'a second import adds nothing');
+        contains(importForeverBis_(), '0 objet(s) ajouté(s), 0 statut(s)', 'a second import adds nothing');
         equal(rows('Objets Caster DPS').length, 3, 'no duplicate rows');
 
         TracerHarness.setFetchResponses([{ statusCode: 200, body: { result: { pageContext: {} } } }]);
@@ -81,17 +84,27 @@
 
       withHarness(function () {
         TracerHarness.setFetchResponses(Object.keys(BIS_IMPORT_SPECS).map(function (slug) {
-          var caps = slug === 'fire-mage' ? { neck: [201, 202, 203, 204, 205, 206, 207, 208, 209, 210] } : {};
+          var lists = {};
+          if (slug === 'fire-mage') {
+            lists = { neck: list([201, 202, 203, 204, 205, 206, 207]), 'finger 1': list([301, 302]), 'finger 2': list([302, 303]) };
+          }
+          if (slug === 'combat-rogue') {
+            lists = { 'off hand': list([401]) };
+          }
           var pvp = [
             { id: 201, name: 'Premier Warlord\'s Magus Cowl', source_type: 'Honor Vendor' },
             { id: 202, name: 'Grand Marshal\'s Spellblade', source_type: 'Honor Vendor' },
             { id: 203, name: 'Premier General\'s Magus Trousers', source_type: 'Honor Vendor' },
-            { id: 204, name: 'Warlord\'s Command Reward', source_type: 'Quest' }
+            { id: 204, name: 'Warlord\'s Command Reward', source_type: 'Quest' },
+            { id: 401, name: 'Off-hand Sword', slot: 'one-hand' }
           ];
-          return { statusCode: 200, body: { result: { pageContext: { bisList: { caps: { 60: caps } }, gearData: pvp } } } };
+          return { statusCode: 200, body: { result: { pageContext: { bisList: { 'pre-raid': { gear: lists } }, gearData: pvp } } } };
         }));
-        equal(fetchForeverBisLists_().specs['Mage Feu'].join(','), '203,204,205,206,207,208,209',
-          'PvP rank 13/14 rewards left out (rank 12 and non-PvP kept), then the first seven items of a slot');
+        var fetched = fetchForeverBisLists_();
+        equal(fetched.specs['Mage Feu'].map(function (entry) { return entry.id + ':' + entry.statut; }).join(','),
+          '203:BIS,204:ALT,205:ALT,206:ALT,301:BIS,302:BIS,303:ALT',
+          'PvP rank 13/14 left out (rank 12 and non-PvP kept), then the chosen item BIS and three ALT; BIS for one ring wins over ALT for the other');
+        equal(fetched.items[401].slot, 'Main gauche', 'a one-hand weapon chosen for the off hand goes to Main gauche');
       });
 
       document.getElementById('result').textContent = 'PASS: ' + testAssertions + ' assertions';
