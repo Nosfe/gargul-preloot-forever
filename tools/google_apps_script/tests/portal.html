@@ -21,7 +21,7 @@
         var spreadsheet = SpreadsheetApp.getActive();
         var idOf = function (name) { return spreadsheet.getSheetByName(name).getSheetId(); };
 
-        writeCells_(idOf('Config'), 1, 0, ['t1', '2026-10-01', '', 'eu/secret-realm', 'TBC']);
+        writeCells_(idOf('Config'), 1, 0, ['t1', '2026-10-01', '', 'eu/secret-realm', 'Forever']);
         writeCells_(idOf('Roster'), 1, 0, ['Ana', 'Raid 1', 'Mage', 'Givre', 'Caster DPS', 80, 2, 4, 0, 1, 0.5]);
         writeCells_(idOf('Roster'), 2, 0, ['Bob', 'Raid 1', 'Mage', 'Feu', 'Caster DPS', '', 4, 4, 1, 0, 0.5]);
         writeCells_(idOf('Roster'), 3, 0, ['Cid', 'Raid 2', 'Guerrier', 'Protection', 'Tank', 90, 3, 4, 0, 0, 0.75]);
@@ -47,15 +47,15 @@
           JSON.stringify({ Ana: { best: 85, median: 75, value: 80 }, Cid: { best: 99, median: 70, value: 84.5 } }));
         var data = buildRaiderPortalData_(spreadsheet);
         equal(Object.keys(data).join(','), 'tierId,tierStart,wowhead,wclCharacterUrl,armoryCharacterUrl,classes,parseColors,roles,raiders,items,loots,raids', 'only the portal fields are sent');
-        equal(data.wowhead + '|' + wowheadPath_('') + '|' + wowheadPath_('<script>'), 'tbc|forever|forever', 'Wowhead version from Config, Forever when blank or unknown');
-        equal(data.wclCharacterUrl + '|' + portalWclCharacterUrl_('TBC', ''), 'https://fresh.warcraftlogs.com/character/eu/secret-realm/{name}|', 'WCL character pages from Serveur WCL, none when unset');
+        equal(data.wowhead + '|' + wowheadPath_('') + '|' + wowheadPath_('TBC') + '|' + wowheadPath_('<script>'), 'forever|forever|forever|forever', 'Wowhead links always Forever, whatever Config holds');
+        equal(data.wclCharacterUrl + '|' + portalWclCharacterUrl_('Forever', ''), 'https://forever.warcraftlogs.com/character/eu/secret-realm/{name}|', 'WCL character pages from Serveur WCL, none when unset');
         equal(portalWclCharacterUrl_('Forever', 'eu/sora'), 'https://forever.warcraftlogs.com/character/eu/sora/{name}', 'Forever uses the Forever WCL site');
         equal(data.parseColors[0].min + '|' + data.parseColors[0].color, '100|#E5CC80', 'WCL parse colours like the Roster');
         equal(data.roles.map(function (r) { return r.role; }).join(','), 'Tank,Heal,Melee DPS,Ranged DPS,Caster DPS', 'Objets grouped like the sheet tabs');
         equal(data.roles[4].specs[2], 'Mage Givre', 'role specs in the sheet column order');
-        equal(data.armoryCharacterUrl + '|' + portalArmoryCharacterUrl_('Classic', 'eu/secret-realm'), 'https://worldofwarcraft.blizzard.com/fr-fr/classicann/eu/armory/character/secret-realm/{name}|', 'Armory pages for TBC, none for versions without a known Armory');
+        equal(data.armoryCharacterUrl + '|' + portalArmoryCharacterUrl_('TBC', 'us/x'), 'https://worldofwarcraft.blizzard.com/fr-fr/forever/eu/armory/character/{name}|https://worldofwarcraft.blizzard.com/fr-fr/forever/us/armory/character/{name}', 'Armory always Forever, region from Serveur WCL');
         equal(portalArmoryCharacterUrl_('Forever', 'eu/sora') + '|' + portalArmoryCharacterUrl_('Forever', ''), 'https://worldofwarcraft.blizzard.com/fr-fr/forever/eu/armory/character/{name}|https://worldofwarcraft.blizzard.com/fr-fr/forever/eu/armory/character/{name}', 'Forever Armory: no realm, EU by default');
-        equal(JSON.stringify(data).split('secret-realm').length, 3, 'Serveur WCL only reaches the page inside the WCL and Armory links');
+        equal(JSON.stringify(data).split('secret-realm').length, 2, 'Serveur WCL only reaches the page inside the WCL link');
         equal(data.tierId + '|' + data.tierStart, 't1|2026-10-01', 'active tier and its start');
 
         var ana = data.raiders.filter(function (r) { return r.name === 'Ana'; })[0];

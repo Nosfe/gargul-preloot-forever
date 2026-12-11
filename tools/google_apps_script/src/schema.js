@@ -204,14 +204,10 @@ function classHeaderTextHex_(className) {
 var LISTS_TAB = { name: '_Listes', sheetId: 1020 };
 
 // Config Version Wowhead choices → wowhead.com path segment, Armory and WCL character pages; the first one is the default.
+// Only WoW Forever is supported (owner, 2026-12-11); any other value falls back to it.
 var WOWHEAD_VERSIONS = [
   // Forever characters have a first and last name and no realm: "Yajiru Sora" → yajiru-sora.
-  { label: 'Forever', path: 'forever', armory: 'https://worldofwarcraft.blizzard.com/fr-fr/forever/{region}/armory/character/{name}', wcl: 'forever' },
-  { label: 'Classic', path: 'classic' },
-  { label: 'TBC', path: 'tbc', armory: 'https://worldofwarcraft.blizzard.com/fr-fr/classicann/{region}/armory/character/{realm}/{name}' },
-  { label: 'WotLK', path: 'wotlk' },
-  { label: 'Cataclysm', path: 'cata' },
-  { label: 'MoP Classic', path: 'mop-classic' }
+  { label: 'Forever', path: 'forever', armory: 'https://worldofwarcraft.blizzard.com/fr-fr/forever/{region}/armory/character/{name}', wcl: 'forever' }
 ];
 
 function wowheadPath_(label) {
@@ -223,9 +219,9 @@ function wowVersion_(label) {
   return WOWHEAD_VERSIONS.filter(function (entry) { return entry.path === wowheadPath_(label); })[0];
 }
 
-// Warcraft Logs site of the version (fresh when not set): each site has its own API and characters.
+// Warcraft Logs site of the version: each site has its own API and characters.
 function wclSite_(label) {
-  return 'https://' + (wowVersion_(label).wcl || 'fresh') + '.warcraftlogs.com';
+  return 'https://' + wowVersion_(label).wcl + '.warcraftlogs.com';
 }
 
 // _Listes layout (0-based columns): class table A + up to 4 specs, a per-row spec lookup for Roster

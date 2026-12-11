@@ -146,22 +146,10 @@ function portalWclCharacterUrl_(versionValue, realmValue) {
   }
 }
 
-// Blizzard Armory character page with a {name} placeholder (lower-case name); '' for versions without a known Armory.
+// Blizzard Armory character page with a {name} placeholder (lower-case name); Forever has no realm, EU by default.
 function portalArmoryCharacterUrl_(versionValue, realmValue) {
-  var version = wowVersion_(versionValue);
-  if (!version.armory) {
-    return '';
-  }
-  if (version.armory.indexOf('{realm}') === -1) {
-    var region = normalizeCellString_(realmValue).trim().toLowerCase().split('/')[0].trim() || 'eu';
-    return version.armory.replace('{region}', encodeURIComponent(region));
-  }
-  try {
-    var realm = parseWclRealm_(realmValue);
-    return version.armory.replace('{region}', encodeURIComponent(realm.region)).replace('{realm}', encodeURIComponent(realm.slug));
-  } catch (error) {
-    return '';
-  }
+  var region = normalizeCellString_(realmValue).trim().toLowerCase().split('/')[0].trim() || 'eu';
+  return wowVersion_(versionValue).armory.replace('{region}', encodeURIComponent(region));
 }
 
 // Raid rows of Présence from the tier start ('' = all): raid ID, instance, date and each raider's 1 or B.

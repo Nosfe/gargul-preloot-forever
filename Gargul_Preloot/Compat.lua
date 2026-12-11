@@ -99,7 +99,8 @@ function Compat.base64Decode(GL, b64)
     return Compat.decodeBase64Pure(b64)
 end
 
---- Realm-less winner name as Gargul exports it (@WINNER); falls back to the text before the first "-".
+--- Winner name as Gargul exports it (@WINNER). Without formatPlayerName, the Forever spelling
+--- "First Last": "Cline Gloomhaunt-Realm" and "Cline-Gloomhaunt" both give "Cline Gloomhaunt".
 function Compat.winnerKey(GL, awardedTo)
     if GL and type(GL.formatPlayerName) == "function" then
         local ok, name = pcall(GL.formatPlayerName, GL, awardedTo, { includeRealm = "never" })
@@ -107,7 +108,13 @@ function Compat.winnerKey(GL, awardedTo)
             return name
         end
     end
-    return (tostring(awardedTo):match("^[^%-]+"))
+    local name = tostring(awardedTo)
+    local beforeHyphen = name:match("^[^%-]+")
+    if not beforeHyphen or beforeHyphen:find(" ", 1, true) then
+        return beforeHyphen
+    end
+    local first, last = name:match("^([^%-]+)%-([^%-]+)")
+    return first and (first .. " " .. last) or name
 end
 
 --- ID of the item being rolled: CurrentRollOff.itemID, else parsed from its item link.

@@ -27,7 +27,7 @@
         var idOf = function (name) { return spreadsheet.getSheetByName(name).getSheetId(); };
         var rows = function (name) { return TracerHarness.getRows(name); };
         var names = function () { return rows('Roster').slice(1).map(function (row) { return row[0]; }).filter(Boolean); };
-        writeCells_(idOf('Config'), 1, 0, ['t1', '2026-10-01', '', 'eu/realm', 'TBC']);
+        writeCells_(idOf('Config'), 1, 0, ['t1', '2026-10-01', '', 'eu/realm', '']);
         // A real raid and a real item already listed: both must survive the clear.
         writeCells_(idOf('Raids'), 1, 0, ['77', 'Karazhan', '2026-10-02']);
         writeCells_(idOf('Objets Caster DPS'), 5, 0, [33829, 'Hex Shrunken Head (r\u00e9el)']);

@@ -17,7 +17,7 @@ strlower, strupper, strmatch, strrep, format = string.lower, string.upper, strin
 gsub, tinsert, tremove = string.gsub, table.insert, table.remove
 
 local GL = {}
-assert(loadfile(gargulDir .. "/Classes/Base64.lua"), "Gargul v8.0.1 not found; set GARGUL_DIR")("Gargul", GL)
+assert(loadfile(gargulDir .. "/Classes/Base64.lua"), "Gargul v8.1.6 not found; set GARGUL_DIR")("Gargul", GL)
 assert(loadfile(gargulDir .. "/Classes/JSON.lua"))("Gargul", GL)
 
 local GP = {}
@@ -885,8 +885,11 @@ local toleranceOk, toleranceError = pcall(function()
     equal(GP.Compat.decodeBase64Pure("abc"), nil, "bundled decoder refuses a bad length")
 
     -- Name, rolled item, chat fallbacks
-    equal(GP.Compat.winnerKey({}, "Alya-Thunderstrike"), "Alya", "winner key without formatPlayerName")
-    equal(GP.Compat.winnerKey({}, "Izù"), "Izù", "accented winner without realm")
+    equal(GP.Compat.winnerKey({}, "Cline Gloomhaunt"), "Cline Gloomhaunt", "Forever winner key without formatPlayerName")
+    equal(GP.Compat.winnerKey({}, "Cline Gloomhaunt-ClassicBetaPvP2"), "Cline Gloomhaunt", "server label dropped")
+    equal(GP.Compat.winnerKey({}, "Cline-Gloomhaunt"), "Cline Gloomhaunt", "hyphenated Forever name")
+    equal(GP.Compat.winnerKey({}, "Cline-Gloomhaunt-ClassicBetaPvP2"), "Cline Gloomhaunt", "hyphenated name with server label")
+    equal(GP.Compat.winnerKey({}, "Izù"), "Izù", "accented winner without last name")
     equal(GP.Compat.rolledItemID({ CurrentRollOff = { itemLink = "|cffa335ee|Hitem:888:0:0:0|h[Objet]|h|r" } }), 888, "rolled item parsed from the link")
     equal(GP.Compat.rolledItemID({ CurrentRollOff = { itemID = 777, itemLink = "|Hitem:888:|h" } }), 777, "itemID preferred over the link")
     equal(GP.Compat.rolledItemID({}), nil, "no current roll")
@@ -989,7 +992,7 @@ local toleranceOk, toleranceError = pcall(function()
     GP.Picker.openList = realOpenList
     check(listOpened, "plain /preloot opens the awards list")
 
-    -- Every API the features need exists in the real Gargul v8.0.1 source
+    -- Every API the features need exists in the real Gargul v8.1.6 source
     local sources = {
         ["MasterLooterUI.tableColumns"] = { "Classes/MasterLooterUI.lua", "function MasterLooterUI:tableColumns" },
         ["RollOff.refreshRollsTable"] = { "Classes/RollOff.lua", "function RollOff:refreshRollsTable" },
@@ -1018,7 +1021,7 @@ local toleranceOk, toleranceError = pcall(function()
             found = handle ~= nil and handle:read("*a"):find(source[2], 1, true) ~= nil
             if handle then handle:close() end
         end
-        check(found, "Gargul v8.0.1 defines " .. path)
+        check(found, "Gargul v8.1.6 defines " .. path)
     end
 end)
 print = realPrint

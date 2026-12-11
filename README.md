@@ -21,8 +21,8 @@ The workbook and its Apps Script live in [tools/google_apps_script](tools/google
 
 ## Requirements
 
-- Gargul. It was built and tested against Gargul **v8.0.1**. Other versions are detected at load: any part that cannot hook into them is switched off on its own (see below).
-- WoW Forever (`Interface-Camelot: 16001`) or TBC Anniversary (`Interface-BCC: 20506`).
+- Gargul. It was built against Gargul **v8.0.1** and checked against **v8.1.6**. Other versions are detected at load: any part that cannot hook into them is switched off on its own (see below).
+- WoW Forever (`Interface-Camelot: 16001`). Forever characters have a first and last name: the workbook Roster must hold them as Gargul writes them, for example `Cline Gloomhaunt`.
 
 ## Installation
 
@@ -74,10 +74,10 @@ An error inside the addon is printed once and never stops Gargul's own roll tabl
 
 ## Tests
 
-Offline tests run on [LuaJIT](https://luajit.org/), which implements Lua 5.1 like WoW. They load Gargul's own Base64 and JSON code from a Gargul v8.0.1 checkout:
+Offline tests run on [LuaJIT](https://luajit.org/), which implements Lua 5.1 like WoW. They load Gargul's own Base64 and JSON code from a Gargul v8.1.6 checkout:
 
 ```powershell
-git clone --depth 1 --branch v8.0.1 https://github.com/papa-smurf/Gargul.git ..\Gargul
+git clone --depth 1 --branch v8.1.6 https://github.com/papa-smurf/Gargul.git ..\Gargul
 luajit tests/addon/run.lua
 ```
 
