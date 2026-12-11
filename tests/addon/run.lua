@@ -886,9 +886,12 @@ local toleranceOk, toleranceError = pcall(function()
 
     -- Name, rolled item, chat fallbacks
     equal(GP.Compat.winnerKey({}, "Cline Gloomhaunt"), "Cline Gloomhaunt", "Forever winner key without formatPlayerName")
+    local savedGetRealmName = _G.GetRealmName
+    _G.GetRealmName = function() return "Classic Beta PvP 2" end
     equal(GP.Compat.winnerKey({}, "Cline Gloomhaunt-ClassicBetaPvP2"), "Cline Gloomhaunt", "server label dropped")
-    equal(GP.Compat.winnerKey({}, "Cline-Gloomhaunt"), "Cline Gloomhaunt", "hyphenated Forever name")
     equal(GP.Compat.winnerKey({}, "Cline-Gloomhaunt-ClassicBetaPvP2"), "Cline Gloomhaunt", "hyphenated name with server label")
+    _G.GetRealmName = savedGetRealmName
+    equal(GP.Compat.winnerKey({}, "Cline-Gloomhaunt"), "Cline Gloomhaunt", "hyphenated Forever name")
     equal(GP.Compat.winnerKey({}, "Izù"), "Izù", "accented winner without last name")
     equal(GP.Compat.rolledItemID({ CurrentRollOff = { itemLink = "|cffa335ee|Hitem:888:0:0:0|h[Objet]|h|r" } }), 888, "rolled item parsed from the link")
     equal(GP.Compat.rolledItemID({ CurrentRollOff = { itemID = 777, itemLink = "|Hitem:888:|h" } }), 777, "itemID preferred over the link")
@@ -981,8 +984,11 @@ local toleranceOk, toleranceError = pcall(function()
     GP.Chat.announce({ winner = "Alya", treatment = "BIS", itemID = 777 }, {})
     equal(wowSent[1], "RAID|Alya : nouveau ratio BiS 0.250", "confirmed award chats through SendChatMessage without Gargul's helper")
 
+    local realGetRealmName = _G.GetRealmName
+    _G.GetRealmName = function() return "Realm" end
     GP.Awards.record({ checksum = "compat-1", itemID = 777, awardedTo = "Alya-Realm" }, {})
-    equal(GP.Awards.get("compat-1") and GP.Awards.get("compat-1").winner, "Alya", "award winner without formatPlayerName")
+    equal(GP.Awards.get("compat-1") and GP.Awards.get("compat-1").winner, "Alya", "award winner without formatPlayerName, server label dropped")
+    _G.GetRealmName = realGetRealmName
     GP.Awards.remove("compat-1")
 
     local listOpened = false

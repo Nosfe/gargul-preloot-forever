@@ -99,8 +99,15 @@ function Compat.base64Decode(GL, b64)
     return Compat.decodeBase64Pure(b64)
 end
 
+--- Is this the server label GetRealmName() returns (case, spaces and hyphens ignored), as Gargul checks it?
+local function isRealmName(value)
+    local realm = type(GetRealmName) == "function" and GetRealmName() or ""
+    realm = tostring(realm):gsub("[%s%-]", ""):lower()
+    return realm ~= "" and tostring(value):gsub("[%s%-]", ""):lower() == realm
+end
+
 --- Winner name as Gargul exports it (@WINNER). Without formatPlayerName, the Forever spelling
---- "First Last": "Cline Gloomhaunt-Realm" and "Cline-Gloomhaunt" both give "Cline Gloomhaunt".
+--- "First Last" with the server label dropped: "Cline Gloomhaunt-Realm" and "Cline-Gloomhaunt" give "Cline Gloomhaunt".
 function Compat.winnerKey(GL, awardedTo)
     if GL and type(GL.formatPlayerName) == "function" then
         local ok, name = pcall(GL.formatPlayerName, GL, awardedTo, { includeRealm = "never" })
@@ -109,12 +116,17 @@ function Compat.winnerKey(GL, awardedTo)
         end
     end
     local name = tostring(awardedTo)
-    local beforeHyphen = name:match("^[^%-]+")
-    if not beforeHyphen or beforeHyphen:find(" ", 1, true) then
-        return beforeHyphen
+    local before, after = name:match("^(.*)%-(.+)$")
+    if before and before ~= "" and isRealmName(after) then
+        name = before
     end
-    local first, last = name:match("^([^%-]+)%-([^%-]+)")
-    return first and (first .. " " .. last) or name
+    if not name:find(" ", 1, true) then
+        local first, last = name:match("^([^%-]+)%-([^%-]+)")
+        if first then
+            name = first .. " " .. last
+        end
+    end
+    return name
 end
 
 --- ID of the item being rolled: CurrentRollOff.itemID, else parsed from its item link.
