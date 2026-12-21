@@ -1,0 +1,8 @@
+{"checksum":"16571871351740422300","winner":"Izu Meta","itemID":278209,"itemName":"Bandalar's Grasp","rollType":"MS","os":0,"date":"2026-12-10","time":"21:16","raidId":"1","treatment":""},
+{"checksum":"96244523939280801280","winner":"Tizie Spampurge","itemID":278206,"itemName":"Dreamcaller's Visage","rollType":"MS","os":0,"date":"2026-12-10","time":"21:17","raidId":"1","treatment":""},
+{"checksum":"92167348883983240000","winner":"Portoss Vnr","itemID":278418,"itemName":"Suffocating Gauntlets","rollType":"MS","os":0,"date":"2026-12-10","time":"21:38","raidId":"1","treatment":""},
+{"checksum":"41165281243937267879","winner":"Zambla Thundershock","itemID":278217,"itemName":"Wyr'raendor, the Rotcleaver","rollType":"MS","os":0,"date":"2026-12-10","time":"22:13","raidId":"1","treatment":""},
+{"checksum":"34901896968839832400","winner":"Portoss Vnr","itemID":278216,"itemName":"Bulwark of Lost Seasons","rollType":"MS","os":0,"date":"2026-12-10","time":"22:14","raidId":"1","treatment":""},
+{"checksum":"17267118962107890367","winner":"Krakotte Ettokark","itemID":278539,"itemName":"Astral Veil","rollType":"MS","os":0,"date":"2026-12-10","time":"23:18","raidId":"1","treatment":""},
+{"checksum":"38958158622374445030","winner":"Stooner Forvever","itemID":278259,"itemName":"Phantom Commander Cloak","rollType":"OS","os":0,"date":"2026-12-10","time":"23:18","raidId":"1","treatment":""},
+{"checksum":"36366743782374445030","winner":"Stooner Forvever","itemID":278294,"itemName":"Dusksong Dungarees","rollType":"OS","os":0,"date":"2026-12-10","time":"23:40","raidId":"1","treatment":""},

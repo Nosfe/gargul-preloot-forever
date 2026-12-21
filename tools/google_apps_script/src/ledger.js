@@ -96,6 +96,82 @@ function onEdit(e) {
 	}
 }
 
+// Owner menu, run by hand only: lists the Awards rows whose Traitement differs from the Objets tabs, then writes them on OK.
+// Awards does not keep the off-spec flag: an OS loot kept as ALT shows up in the list, so the owner checks it first.
+function refreshAwardTreatments() {
+	var ui = SpreadsheetApp.getUi();
+	try {
+		var spreadsheet = SpreadsheetApp.getActive();
+		var changes = listAwardTreatmentChanges_(spreadsheet);
+		if (!changes.length) {
+			ui.alert('Traitements des Awards', 'Tous les traitements correspondent déjà aux onglets Objets.', ui.ButtonSet.OK);
+			return;
+		}
+		var answer = ui.alert('Traitements des Awards', describeAwardTreatmentChanges_(changes), ui.ButtonSet.OK_CANCEL);
+		if (answer !== ui.Button.OK) {
+			return;
+		}
+		applyAwardTreatmentChanges_(spreadsheet, changes);
+		ui.alert('Traitements des Awards', changes.length + ' traitement(s) mis à jour d\'après les onglets Objets.', ui.ButtonSet.OK);
+	} catch (error) {
+		ui.alert('Mise à jour des traitements impossible :\n' + error.message);
+	}
+}
+
+// Every Awards row whose Traitement is not the one the Objets tabs give, in block then row order:
+// [{ row, column (1-based), winner, itemName, from, to }]. Reads only.
+function listAwardTreatmentChanges_(spreadsheet) {
+	var sheet = spreadsheet.getSheetByName(GRID_TABS.awards.name);
+	if (!sheet) {
+		return [];
+	}
+	var values = sheet.getDataRange().getValues();
+	var header = values[0] || [];
+	var treatmentFor = buildTreatmentLookup_(spreadsheet);
+	var changes = [];
+	for (var start = 0; start < header.length; start += AWARDS_BLOCK_WIDTH) {
+		var winner = normalizeCellString_(header[start]).trim();
+		if (!winner) {
+			continue;
+		}
+		for (var rowIndex = AWARDS_FIRST_ROW - 1; rowIndex < values.length; rowIndex += 1) {
+			var row = values[rowIndex] || [];
+			var itemID = parseInteger_(row[start + AWARDS_ITEM_ID_OFFSET]);
+			if (itemID === null) {
+				continue;
+			}
+			var from = normalizeCellString_(row[start + AWARDS_TREATMENT_OFFSET]).trim();
+			var to = treatmentFor(winner, itemID, 0, from);
+			if (from !== to) {
+				changes.push({
+					row: rowIndex + 1, column: start + AWARDS_TREATMENT_OFFSET + 1, winner: winner,
+					itemName: normalizeCellString_(row[start + AWARDS_ITEM_ID_OFFSET - 1]).trim() || String(itemID), from: from, to: to
+				});
+			}
+		}
+	}
+	return changes;
+}
+
+// The confirmation text: one line per change, at most 40, then how many more.
+function describeAwardTreatmentChanges_(changes) {
+	var shown = changes.slice(0, 40).map(function (change) {
+		return change.winner + ' — ' + change.itemName + ' : ' + (change.from || '(vide)') + ' → ' + change.to;
+	});
+	if (changes.length > shown.length) {
+		shown.push('… et ' + (changes.length - shown.length) + ' autre(s).');
+	}
+	return changes.length + ' traitement(s) à mettre à jour d\'après les onglets Objets :\n\n' + shown.join('\n') +
+		'\n\nUn loot pris en OS est noté ALT : s\'il apparaît ici, annulez et corrigez-le à la main.\nAppliquer ?';
+}
+
+function applyAwardTreatmentChanges_(spreadsheet, changes) {
+	var sheet = spreadsheet.getSheetByName(GRID_TABS.awards.name);
+	changes.forEach(function (change) {
+		sheet.getRange(change.row, change.column).setValue(change.to);
+	});
+}
+
 // Setup menu: shows the Gargul custom export format with a copy button.
 function showGargulExportFormat() {
 	var html = HtmlService.createHtmlOutput(

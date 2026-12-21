@@ -1419,11 +1419,10 @@
         if (charset && charset !== 'UTF_8') {
           throw new Error('Unsupported charset in fake base64Encode: ' + charset);
         }
-        var text = String(data === undefined || data === null ? '' : data);
-        var bytes = new TextEncoder().encode(text);
+        var bytes = Array.isArray(data) ? data : new TextEncoder().encode(String(data === undefined || data === null ? '' : data));
         var binary = '';
         for (var i = 0; i < bytes.length; i += 1) {
-          binary += String.fromCharCode(bytes[i]);
+          binary += String.fromCharCode(bytes[i] & 255);
         }
         return btoa(binary);
       },
@@ -1438,6 +1437,17 @@
         }
         return bytes;
       },
+      // Fake gzip: the gzip magic bytes, then the data as is; signed bytes, like Apps Script.
+      gzip: function (blob) {
+        return global.Utilities.newBlob([31, -117].concat(blob.getBytes()));
+      },
+      ungzip: function (blob) {
+        var bytes = blob.getBytes();
+        if ((bytes[0] & 255) !== 31 || (bytes[1] & 255) !== 139) {
+          throw new Error('Not a gzip blob in fake ungzip');
+        }
+        return global.Utilities.newBlob(bytes.slice(2));
+      },
       newBlob: function (data) {
         var bytes;
         if (Array.isArray(data)) {
@@ -1446,6 +1456,9 @@
           bytes = Array.from(new TextEncoder().encode(String(data === undefined || data === null ? '' : data)));
         }
         return {
+          getBytes: function () {
+            return bytes.slice();
+          },
           getDataAsString: function () {
             return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
           },

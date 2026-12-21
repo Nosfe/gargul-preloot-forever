@@ -469,10 +469,11 @@ function withinSnapshotTolerance_(value, recomputed) {
 // Modal dialog with the Base64 snapshot and a copy button.
 function showSnapshotDialog_(snapshot) {
   var json = JSON.stringify(snapshot);
-  var payload = Utilities.base64Encode(json, Utilities.Charset.UTF_8);
+  // Gzip before Base64: about 30 times shorter to paste; the addon reads both forms.
+  var payload = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(json)).getBytes());
   var html = HtmlService.createHtmlOutput(
     '<div style="font-family:Verdana,Arial,sans-serif;padding:12px">' +
-      '<p style="margin:0 0 8px 0"><strong>Snapshot Base64</strong></p>' +
+      '<p style="margin:0 0 8px 0"><strong>Snapshot compressé (Base64)</strong></p>' +
       '<textarea id="snapshot-base64" readonly style="width:100%;height:260px">' + snapshotEscapeHtml_(payload) + '</textarea>' +
       '<div style="margin-top:10px;display:flex;gap:8px;align-items:center">' +
         '<button onclick="copySnapshot()">Copier</button>' +

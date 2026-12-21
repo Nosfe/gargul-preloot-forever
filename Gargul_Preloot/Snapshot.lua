@@ -33,11 +33,14 @@ local function decodeText(text, GL)
     if type(decoded) ~= "string" or decoded == "" then
         return nil, "décodage Base64 impossible"
     end
+    if GP.Compat.isGzip(decoded) then
+        return GP.Compat.gunzip(decoded)
+    end
 
     return decoded
 end
 
---- Parse a pasted snapshot (Base64 or raw JSON); returns the snapshot table, or nil and a French error.
+--- Parse a pasted snapshot (Base64 of gzipped or plain JSON, or raw JSON); returns the snapshot table, or nil and a French error.
 function Snapshot.parse(text, GL)
     if type(text) ~= "string" or trim(text) == "" then
         return nil, "aucun texte collé"

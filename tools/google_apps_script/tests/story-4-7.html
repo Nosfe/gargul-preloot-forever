@@ -172,6 +172,31 @@
       });
 
       withHarness(function () {
+        // Menu "Mettre à jour les traitements des Awards": lists the rows that differ from Objets, writes only when applied.
+        seedCoreTabs_();
+        var spreadsheet = SpreadsheetApp.getActive();
+        var awards = spreadsheet.getSheetByName('Awards');
+        var anaStart = findAwardBlockStart_('Ana');
+        writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW - 1, anaStart, ['2026-10-22', 'Bâton ancien', 777, 'ALT', 5]);
+        writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW, anaStart, ['2026-10-22', 'Anneau céleste', 888, 'IMPACT', 5]);
+        writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW + 1, anaStart, ['2026-10-22', 'Jeton', 999, 'CLASS_BOUND', 5]);
+        setAnaFrostStatuts_();
+        var changes = listAwardTreatmentChanges_(spreadsheet);
+        equal(changes.map(function (c) { return c.winner + ':' + c.itemName + ':' + c.from + '>' + c.to; }).join(','), 'Ana:Bâton ancien:ALT>BIS',
+          'only rows whose Traitement differs from Objets are listed');
+        equal(awardRowsForWinner_('Ana').map(function (row) { return row.cells[AWARDS_TREATMENT_OFFSET]; }).join(','), 'ALT,IMPACT,CLASS_BOUND',
+          'listing writes nothing');
+        contains(describeAwardTreatmentChanges_(changes), 'Ana — Bâton ancien : ALT → BIS', 'the confirmation shows each change');
+        contains(describeAwardTreatmentChanges_(changes), 'OS', 'the confirmation warns about off-spec loots');
+        applyAwardTreatmentChanges_(spreadsheet, changes);
+        equal(awardRowsForWinner_('Ana').map(function (row) { return row.cells[AWARDS_TREATMENT_OFFSET]; }).join(','), 'BIS,IMPACT,CLASS_BOUND',
+          'applying writes the listed Traitements only');
+        equal(listAwardTreatmentChanges_(SpreadsheetApp.getActive()).length, 0, 'nothing left to update afterwards');
+        var many = []; for (var i = 0; i < 45; i += 1) { many.push({ winner: 'X', itemName: 'I' + i, from: '', to: 'ALT' }); }
+        contains(describeAwardTreatmentChanges_(many), '… et 5 autre(s).', 'long lists are cut at 40 lines');
+      });
+
+      withHarness(function () {
         // Empty box matrix row.
         seedCoreTabs_();
         setStartedRaid_(5);

@@ -243,6 +243,16 @@
   function itemCell(itemId, name) {
     return el('td', { 'data-sort': name || ('#' + itemId) }, [itemLink(itemId, name)]);
   }
+  // Clicking a block's title folds it to its title line; the choice holds while filters redraw the block (same key).
+  var folded = {};
+  function foldable(node, key) {
+    var title = node.querySelector('h2');
+    title.classList.add('fold');
+    title.setAttribute('title', 'Cliquer pour réduire ou déplier');
+    if (folded[key]) { node.classList.add('folded'); }
+    title.onclick = function () { folded[key] = node.classList.toggle('folded'); };
+    return node;
+  }
   function card(title, content) { return el('div', { class: 'card' }, [title ? el('h2', { text: title }) : null].concat(content)); }
   // Card whose filters sit on the title line, right-aligned (the norm for every tab).
   function filterCard(title, filters, content) {
@@ -344,9 +354,12 @@
         }));
       }, 'Aucun objet Impact pour ta spé.'));
 
+      // A token whose tier piece is BiS for the spec (BiS T1 import) shows as BIS here only; its Statut stays CLASS_BOUND.
+      var bisTokenIds = ((DATA.bisTokens || {})[classSpec] || []).map(String);
       var statutOf = function (item) {
         var spec = item.specs.filter(function (s) { return s.classSpec === classSpec; })[0];
-        return spec ? spec.statut : '';
+        var statut = spec ? spec.statut : '';
+        return statut === 'CLASS_BOUND' && bisTokenIds.indexOf(String(item.itemId)) !== -1 ? 'BIS' : statut;
       };
       // Sheet order: the BiS import lists each slot's items from the earliest level they can be obtained.
       var bisItems = DATA.items.filter(function (item) {
@@ -370,12 +383,13 @@
         }
       };
       BIS_ARMOR_SLOTS.forEach(function (slot) { addRows(slot, pick(bySlots([slot]), slot === 'Doigt' || slot === 'Bijou' ? 2 : 1), slot === 'Doigt' || slot === 'Bijou' ? 2 : 1); });
-      // Two weapons and no off-hand item: the second one goes to Main gauche (dual wield).
-      var weapons = pick(bySlots(BIS_WEAPON_SLOTS), 1);
-      var offHand = pick(bySlots(BIS_OFF_HAND_SLOTS), 1);
-      var dualWield = !offHand.length && weapons.length > 1;
-      addRows('Arme', dualWield ? weapons.slice(0, 1) : weapons, 1);
-      addRows('Main gauche', dualWield ? weapons.slice(1) : offHand, 1);
+      // Main gauche: off-hand items, and the weapons the BiS import found in this spec's off-hand list (dual wield);
+      // every other weapon, "Equals" included, stays on Arme (a two-hand staff and its equal are not a pair).
+      var offHandIds = ((DATA.bisOffHands || {})[classSpec] || []).map(String);
+      var isOffHand = function (item) { return BIS_OFF_HAND_SLOTS.indexOf(item.slot) !== -1 || offHandIds.indexOf(String(item.itemId)) !== -1; };
+      var handItems = bySlots(BIS_WEAPON_SLOTS.concat(BIS_OFF_HAND_SLOTS));
+      addRows('Arme', pick(handItems.filter(function (item) { return !isOffHand(item); }), 1), 1);
+      addRows('Main gauche', pick(handItems.filter(isOffHand), 1), 1);
       addRows(RELIC_CLASSES.indexOf(raider.className) !== -1 ? 'Relique' : 'Distance', pick(bySlots(['Distance', 'Relique']), 1), 1);
       var known = BIS_ARMOR_SLOTS.concat(BIS_WEAPON_SLOTS, BIS_OFF_HAND_SLOTS, ['Distance', 'Relique']);
       var others = bisItems.filter(function (item) { return known.indexOf(item.slot) === -1; });
@@ -399,8 +413,12 @@
             }).sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); })[0];
           });
           var looted = firsts.filter(Boolean);
-          var lootCell = looted.length ? el('td', { class: 'wrap', 'data-sort': looted.map(function (loot) { return loot.date || ''; }).sort()[0] || '0' }, separated(firsts.map(function (loot) {
-            if (!loot) { return el('span', { class: 'muted', text: '–' }); }
+          // Not a T1 raid drop (craft, reputation, currency, quest, dungeon...): never looted, so its source stands in for the mark.
+          var sources = DATA.bisSources || {};
+          var sourced = row.items.some(function (item) { return sources[item.itemId]; });
+          var lootCell = looted.length || sourced ? el('td', { class: 'wrap', 'data-sort': looted.map(function (loot) { return loot.date || ''; }).sort()[0] || '0' }, separated(firsts.map(function (loot, index) {
+            var source = sources[row.items[index].itemId];
+            if (!loot) { return el('span', { class: source ? 'muted source' : 'muted', text: source || '–' }); }
             var mark = el('span', { class: 't-ALT', text: '✓' + (loot.date ? ' ' + frDate(loot.date) : '') });
             if (tokenPiece(loot.itemId, raider)) {
               mark.title = 'Via ' + (loot.itemName || 'jeton');
@@ -409,7 +427,11 @@
             return mark;
           }))) : el('td', {});
           var itemsCell = el('td', { class: 'wrap', 'data-sort': row.items.map(function (item) { return item.name || ''; }).join(', ') },
-            separated(row.items.map(function (item) { return itemLink(item.itemId, item.name); })));
+            separated(row.items.map(function (item) {
+              // A BiS token shows as its tier piece for this spec; looting the token ticks it.
+              var piece = tokenPiece(item.itemId, raider);
+              return piece ? itemLink(piece.itemId, piece.name) : itemLink(item.itemId, item.name);
+            })));
           return el('tr', {}, [el('td', { 'data-sort': String(row.order), text: row.slot }), itemsCell, lootCell]);
         })), ['', '', 'c']);
       }, '', true));
@@ -417,8 +439,30 @@
     fill();
   }
   // Tier tokens per game version (DATA.wowhead): token item ID -> { "Classe Spé": [set piece ID, name] }.
-  // Empty since TBC Anniversary was dropped; add the Forever tokens here once known.
-  var TOKEN_PIECES_BY_VERSION = {};
+  // Forever T1 (Hyjal Summit, Barrow Deeps, Onyxia's Lair), from wowtbc.gg on 2026-12-21: each spec gets the piece of its own set
+  // (tank, DPS or healer set when the class has several). ID 0: piece not yet published with an ID, shown by name without a link.
+  var TOKEN_PIECES_BY_VERSION = {
+    forever: {
+      279024: { "Chasseur Maîtrise des bêtes": [280896, "Wildstalker's Breastplate"], "Chasseur Précision": [280896, "Wildstalker's Breastplate"], "Chasseur Survie": [280896, "Wildstalker's Breastplate"], "Mage Arcanes": [280450, "Manaflare Robes"], "Mage Feu": [280450, "Manaflare Robes"], "Mage Givre": [280450, "Manaflare Robes"], "Druide Combat farouche (ours)": [280988, "Grovekeeper Armor"], "Druide Restauration": [280974, "Grovekeeper Chestguard"], "Druide Combat farouche (félin)": [280994, "Grovekeeper Leathers"], "Druide Équilibre": [281000, "Grovekeeper Vest"] },
+      279025: { "Paladin Protection": [280941, "Justice Chestguard"], "Paladin Sacré": [280934, "Justice Tunic"], "Paladin Vindicte": [280928, "Justice Breastplate"], "Voleur Assassinat": [280879, "Grimstitch Chestpiece"], "Voleur Combat": [280879, "Grimstitch Chestpiece"], "Voleur Finesse": [280879, "Grimstitch Chestpiece"], "Prêtre Discipline": [280912, "Robes of Conviction"], "Prêtre Sacré": [280912, "Robes of Conviction"], "Prêtre Ombre": [280919, "Garb of Conviction"] },
+      279026: { "Guerrier Protection": [280908, "Chestguard of Glory"], "Guerrier Armes": [280902, "Breastplate of Glory"], "Guerrier Fureur": [280902, "Breastplate of Glory"], "Chaman Restauration": [280950, "Spiritcaller Breastplate"], "Chaman Amélioration": [280955, "Spiritcaller Armor"], "Chaman Élémentaire": [280961, "Spiritcaller Embrace"], "Démoniste Affliction": [280883, "Demonheart Robes"], "Démoniste Démonologie": [280883, "Demonheart Robes"], "Démoniste Destruction": [280883, "Demonheart Robes"] },
+      279028: { "Chasseur Maîtrise des bêtes": [280897, "Wildstalker's Spaulders"], "Chasseur Précision": [280897, "Wildstalker's Spaulders"], "Chasseur Survie": [280897, "Wildstalker's Spaulders"], "Mage Arcanes": [280454, "Manaflare Mantle"], "Mage Feu": [280454, "Manaflare Mantle"], "Mage Givre": [280454, "Manaflare Mantle"], "Druide Combat farouche (ours)": [280987, "Grovekeeper Spaulders"], "Druide Restauration": [280976, "Grovekeeper Pauldrons"], "Druide Combat farouche (félin)": [280993, "Grovekeeper Mantle"], "Druide Équilibre": [280999, "Grovekeeper Shoulderpads"] },
+      279029: { "Paladin Protection": [280942, "Justice Pauldrons"], "Paladin Sacré": [280935, "Justice Epaulets"], "Paladin Vindicte": [280929, "Justice Spaulders"], "Voleur Assassinat": [280876, "Grimstitch Spaulders"], "Voleur Combat": [280876, "Grimstitch Spaulders"], "Voleur Finesse": [280876, "Grimstitch Spaulders"], "Prêtre Discipline": [280917, "Pauldrons of Conviction"], "Prêtre Sacré": [280917, "Pauldrons of Conviction"], "Prêtre Ombre": [280923, "Mantle of Conviction"] },
+      279030: { "Guerrier Protection": [280909, "Pauldrons of Glory"], "Guerrier Armes": [280903, "Shoulders of Glory"], "Guerrier Fureur": [280903, "Shoulders of Glory"], "Chaman Restauration": [280944, "Spiritcaller Epaulets"], "Chaman Amélioration": [280956, "Spiritcaller Spaulders"], "Chaman Élémentaire": [280962, "Spiritcaller Mantle"], "Démoniste Affliction": [280882, "Demonheart Spaulders"], "Démoniste Démonologie": [280882, "Demonheart Spaulders"], "Démoniste Destruction": [280882, "Demonheart Spaulders"] },
+      279031: { "Chasseur Maîtrise des bêtes": [280898, "Wildstalker's Helm"], "Chasseur Précision": [280898, "Wildstalker's Helm"], "Chasseur Survie": [280898, "Wildstalker's Helm"], "Mage Arcanes": [280455, "Manaflare Crown"], "Mage Feu": [280455, "Manaflare Crown"], "Mage Givre": [280455, "Manaflare Crown"], "Druide Combat farouche (ours)": [280986, "Grovekeeper Headdress"], "Druide Restauration": [280977, "Grovekeeper Cover"], "Druide Combat farouche (félin)": [280992, "Grovekeeper Antlers"], "Druide Équilibre": [280998, "Grovekeeper Cowl"] },
+      279032: { "Paladin Protection": [280937, "Justice Greathelm"], "Paladin Sacré": [0, "Justice Headpiece"], "Paladin Vindicte": [280930, "Justice Crown"], "Voleur Assassinat": [280877, "Grimstitch Mask"], "Voleur Combat": [280877, "Grimstitch Mask"], "Voleur Finesse": [280877, "Grimstitch Mask"], "Prêtre Discipline": [280918, "Halo of Conviction"], "Prêtre Sacré": [280918, "Halo of Conviction"], "Prêtre Ombre": [280924, "Crown of Conviction"] },
+      279033: { "Guerrier Protection": [280910, "Greathelm of Glory"], "Guerrier Armes": [280904, "Helm of Glory"], "Guerrier Fureur": [280904, "Helm of Glory"], "Chaman Restauration": [280951, "Spiritcaller Helmet"], "Chaman Amélioration": [0, "Spiritcaller Crown"], "Chaman Élémentaire": [280963, "Spiritcaller Headdress"], "Démoniste Affliction": [280887, "Demonheart Skullcap"], "Démoniste Démonologie": [280887, "Demonheart Skullcap"], "Démoniste Destruction": [280887, "Demonheart Skullcap"] },
+      279034: { "Chasseur Maîtrise des bêtes": [280893, "Wildstalker's Gauntlets"], "Chasseur Précision": [280893, "Wildstalker's Gauntlets"], "Chasseur Survie": [280893, "Wildstalker's Gauntlets"], "Mage Arcanes": [280451, "Manaflare Gloves"], "Mage Feu": [280451, "Manaflare Gloves"], "Mage Givre": [280451, "Manaflare Gloves"], "Druide Combat farouche (ours)": [280991, "Grovekeeper Gauntlets"], "Druide Restauration": [280965, "Grovekeeper Handguards"], "Druide Combat farouche (félin)": [280997, "Grovekeeper Mitts"], "Druide Équilibre": [281003, "Grovekeeper Grips"] },
+      279035: { "Paladin Protection": [280938, "Justice Handguards"], "Paladin Sacré": [0, "Justice Gloves"], "Paladin Vindicte": [280925, "Justice Gauntlets"], "Voleur Assassinat": [280875, "Grimstitch Gloves"], "Voleur Combat": [280875, "Grimstitch Gloves"], "Voleur Finesse": [280875, "Grimstitch Gloves"], "Prêtre Discipline": [280913, "Handguards of Conviction"], "Prêtre Sacré": [280913, "Handguards of Conviction"], "Prêtre Ombre": [280920, "Gloves of Conviction"] },
+      279036: { "Guerrier Protection": [280905, "Handguards of Glory"], "Guerrier Armes": [280899, "Gauntlets of Glory"], "Guerrier Fureur": [280899, "Gauntlets of Glory"], "Chaman Restauration": [280949, "Spiritcaller Gauntlets"], "Chaman Amélioration": [280952, "Spiritcaller Grips"], "Chaman Élémentaire": [280958, "Spiritcaller Gloves"], "Démoniste Affliction": [280888, "Demonheart Gloves"], "Démoniste Démonologie": [280888, "Demonheart Gloves"], "Démoniste Destruction": [280888, "Demonheart Gloves"] },
+      279037: { "Chasseur Maîtrise des bêtes": [280895, "Wildstalker's Legguards"], "Chasseur Précision": [280895, "Wildstalker's Legguards"], "Chasseur Survie": [280895, "Wildstalker's Legguards"], "Mage Arcanes": [280453, "Manaflare Pants"], "Mage Feu": [280453, "Manaflare Pants"], "Mage Givre": [280453, "Manaflare Pants"], "Druide Combat farouche (ours)": [280989, "Grovekeeper Leggings"], "Druide Restauration": [280971, "Grovekeeper Legguards"], "Druide Combat farouche (félin)": [280995, "Grovekeeper Kilt"], "Druide Équilibre": [0, "Grovekeeper Trousers"] },
+      279038: { "Paladin Protection": [280940, "Justice Legguards"], "Paladin Sacré": [280933, "Justice Legplates"], "Paladin Vindicte": [280927, "Justice Leggings"], "Voleur Assassinat": [280872, "Grimstitch Pants"], "Voleur Combat": [280872, "Grimstitch Pants"], "Voleur Finesse": [280872, "Grimstitch Pants"], "Prêtre Discipline": [280915, "Leggings of Conviction"], "Prêtre Sacré": [280915, "Leggings of Conviction"], "Prêtre Ombre": [280922, "Pants of Conviction"] },
+      279039: { "Guerrier Protection": [280907, "Legguards of Glory"], "Guerrier Armes": [280901, "Legplates of Glory"], "Guerrier Fureur": [280901, "Legplates of Glory"], "Chaman Restauration": [280947, "Spiritcaller Pants"], "Chaman Amélioration": [280954, "Spiritcaller Leggings"], "Chaman Élémentaire": [280960, "Spiritcaller Kilt"], "Démoniste Affliction": [280886, "Demonheart Leggings"], "Démoniste Démonologie": [280886, "Demonheart Leggings"], "Démoniste Destruction": [280886, "Demonheart Leggings"] },
+      279040: { "Chasseur Maîtrise des bêtes": [280894, "Wildstalker's Greaves"], "Chasseur Précision": [280894, "Wildstalker's Greaves"], "Chasseur Survie": [280894, "Wildstalker's Greaves"], "Mage Arcanes": [280452, "Manaflare Boots"], "Mage Feu": [280452, "Manaflare Boots"], "Mage Givre": [280452, "Manaflare Boots"], "Druide Combat farouche (ours)": [280990, "Grovekeeper Treads"], "Druide Restauration": [0, "Grovekeeper Boots"], "Druide Combat farouche (félin)": [280996, "Grovekeeper Sandals"], "Druide Équilibre": [281002, "Grovekeeper Stompers"] },
+      279041: { "Paladin Protection": [280939, "Justice Sabatons"], "Paladin Sacré": [280932, "Justice Treads"], "Paladin Vindicte": [280926, "Justice Greaves"], "Voleur Assassinat": [280878, "Grimstitch Boots"], "Voleur Combat": [280878, "Grimstitch Boots"], "Voleur Finesse": [280878, "Grimstitch Boots"], "Prêtre Discipline": [0, "Boots of Conviction"], "Prêtre Sacré": [0, "Boots of Conviction"], "Prêtre Ombre": [280921, "Treads of Conviction"] },
+      279042: { "Guerrier Protection": [280906, "Sabatons of Glory"], "Guerrier Armes": [280900, "Greaves of Glory"], "Guerrier Fureur": [280900, "Greaves of Glory"], "Chaman Restauration": [280945, "Spiritcaller Greaves"], "Chaman Amélioration": [280953, "Spiritcaller Treads"], "Chaman Élémentaire": [280959, "Spiritcaller Boots"], "Démoniste Affliction": [280889, "Demonheart Boots"], "Démoniste Démonologie": [280889, "Demonheart Boots"], "Démoniste Destruction": [280889, "Demonheart Boots"] }
+    }
+  };
   // BiS List rows, like wowtbc.gg: armour, two rings, two trinkets, then Arme, Main gauche (shields included) and Distance or Relique.
   var BIS_ARMOR_SLOTS = ['Tête', 'Cou', 'Épaules', 'Dos', 'Torse', 'Poignets', 'Mains', 'Taille', 'Jambes', 'Pieds', 'Doigt', 'Bijou'];
   // The older detailed slots still count until the workbook is refreshed.
@@ -695,9 +739,9 @@
         groups.forEach(function (raidId) {
           var raidLoots = loots.filter(function (loot) { return loot.raidId === raidId; });
           if (!raidLoots.length) { return; }
-          holder.appendChild(card(raidTitle(raidId) + ' (' + raidLoots.length + ')', [table(['Raider', 'Objet', 'Statut'], raidLoots.map(function (loot) {
+          holder.appendChild(foldable(card(raidTitle(raidId) + ' (' + raidLoots.length + ')', [table(['Raider', 'Objet', 'Statut'], raidLoots.map(function (loot) {
             return el('tr', {}, [nameCell(loot.raider), itemCell(loot.itemId, loot.itemName), treatmentCell(loot.treatment)]);
-          }))]));
+          }))]), 'loots-raid-' + raidId));
         });
       }
     }
@@ -757,6 +801,21 @@
       showFilters();
       fill();
     }, 'objets-spec');
+    // A token whose tier piece is BiS for the spec (BiS T1 import) shows as BIS; its Statut in the workbook stays CLASS_BOUND.
+    var isBisToken = function (item, spec) {
+      return spec.statut === 'CLASS_BOUND' && ((DATA.bisTokens || {})[spec.classSpec] || []).map(String).indexOf(String(item.itemId)) !== -1;
+    };
+    var statutShown = function (item, spec) { return isBisToken(item, spec) ? 'BIS' : spec.statut; };
+    var statutCell = function (item, spec) {
+      var cell = treatmentCell(statutShown(item, spec));
+      if (isBisToken(item, spec)) { cell.title = 'Pièce de set BiS : le jeton reste CLASS_BOUND'; }
+      return cell;
+    };
+    var shown = function (item, spec) {
+      if (!spec) { return false; }
+      var statut = statutShown(item, spec);
+      return !topOnly || statut === 'BIS' || statut === 'IMPACT';
+    };
     var itemOptions = DATA.items.filter(function (item) { return item.specs.length; }).map(function (item) {
       return { value: String(item.itemId), text: item.name || ('#' + item.itemId), item: item };
     }).sort(function (a, b) { return a.text.localeCompare(b.text, 'fr', { sensitivity: 'base' }); });
@@ -765,7 +824,7 @@
       var role = DATA.roles.filter(function (r) { return r.role === roleFilter; })[0];
       var labels = specFilter ? [specFilter] : role ? role.specs : null;
       itemChoices.splice.apply(itemChoices, [1, itemChoices.length - 1].concat(itemOptions.filter(function (option) {
-        return !labels || option.item.specs.some(function (spec) { return labels.indexOf(spec.classSpec) !== -1; });
+        return option.item.specs.some(function (spec) { return (!labels || labels.indexOf(spec.classSpec) !== -1) && shown(option.item, spec); });
       })));
     }
     filterItems();
@@ -780,7 +839,19 @@
       select.value = roleFilter || (narrowed || specFilter ? null : '');
     }
     var holder = el('div');
-    section.appendChild(filterCard('Objets du palier', [select, specSelect, itemSelect], [holder]));
+    // "Ne voir que les BIS/Impact": every view keeps only BIS and IMPACT Statuts; remembered like the other filters.
+    var topOnly = savedFilter('objets-top') === '1';
+    var topBox = el('input', { type: 'checkbox' });
+    topBox.checked = topOnly;
+    topBox.onchange = function () {
+      topOnly = topBox.checked;
+      saveFilter('objets-top', topOnly ? '1' : '');
+      filterItems();
+      fill();
+    };
+    var topCheck = el('label', { class: 'check' }, [topBox, el('span', { text: 'Ne voir que les BIS/Impact' })]);
+    section.appendChild(filterCard('Objets du palier', [select, specSelect, itemSelect, topCheck], [holder]));
+    filterItems();
     roleFilter = select.value;
     specFilter = specSelect.value;
     showFilters();
@@ -797,16 +868,17 @@
       DATA.roles.forEach(function (role) {
         role.specs.forEach(function (label) {
           var spec = item.specs.filter(function (s) { return s.classSpec === label; })[0];
-          if (!spec) { return; }
+          if (!shown(item, spec)) { return; }
           var hasGain = spec.statut === 'IMPACT' && spec.gainDps !== null;
           var gainCell = el('td', { class: 'num', text: hasGain ? Number(spec.gainDps).toFixed(1) : '' });
           if (hasGain) { paintGain(gainCell, item, Number(spec.gainDps)); }
           rows.push(el('tr', {}, [specFill(el('td', { 'data-sort': label }), label), el('td', { text: role.role }),
-            treatmentCell(spec.statut), gainCell]));
+            statutCell(item, spec), gainCell]));
         });
       });
-      holder.appendChild(card('Objet', [table(['Objet', 'Emplacement'], [el('tr', {}, [itemCell(item.itemId, item.name), el('td', { text: item.slot })])])]));
-      holder.appendChild(card(rows.length + (rows.length > 1 ? ' spés' : ' spé'), [detailTable(table(['Spé', 'Rôle', 'Statut', 'Gain (DPS)'], rows), ['fit', '', '', 'r'])]));
+      holder.appendChild(foldable(card('Objet', [table(['Objet', 'Emplacement'], [el('tr', {}, [itemCell(item.itemId, item.name), el('td', { text: item.slot })])])]), 'objets-item'));
+      if (!rows.length) { holder.appendChild(el('p', { class: 'muted', text: 'BIS ou IMPACT pour aucune spé.' })); return; }
+      holder.appendChild(foldable(card(rows.length + (rows.length > 1 ? ' spés' : ' spé'), [detailTable(table(['Spé', 'Rôle', 'Statut', 'Gain (DPS)'], rows), ['fit', '', '', 'r'])]), 'objets-item-specs'));
     }
     function fill() {
       holder.innerHTML = '';
@@ -815,7 +887,7 @@
       if (specSelect.value) { fillSpec(specSelect.value); return; }
       if (!select.value) {
         // Tous les rôles: one table per role that has items.
-        var grids = DATA.roles.map(function (role) { var grid = roleGrid(role); return grid ? card(role.role, [grid]) : null; }).filter(Boolean);
+        var grids = DATA.roles.map(function (role) { var grid = roleGrid(role); return grid ? foldable(card(role.role, [grid]), 'objets-role-' + role.role) : null; }).filter(Boolean);
         if (!grids.length) { holder.appendChild(el('p', { class: 'muted', text: 'Aucun objet.' })); }
         grids.forEach(function (node) { holder.appendChild(node); });
         return;
@@ -825,7 +897,7 @@
     }
     // One spec: every item it has a Statut for, in BiS List slot order.
     function fillSpec(label) {
-      var items = DATA.items.filter(function (item) { return item.specs.some(function (s) { return s.classSpec === label; }); })
+      var items = DATA.items.filter(function (item) { return item.specs.some(function (s) { return s.classSpec === label && shown(item, s); }); })
         .sort(function (a, b) { return slotOrder(a.slot) - slotOrder(b.slot) || (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' }); });
       if (!items.length) { holder.appendChild(el('p', { class: 'muted', text: 'Aucun objet.' })); return; }
       var rows = items.map(function (item) {
@@ -833,15 +905,21 @@
         var hasGain = spec.statut === 'IMPACT' && spec.gainDps !== null;
         var gainCell = el('td', { class: 'num', text: hasGain ? Number(spec.gainDps).toFixed(1) : '' });
         if (hasGain) { paintGain(gainCell, item, Number(spec.gainDps)); }
-        return el('tr', {}, [itemCell(item.itemId, item.name), el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot }), treatmentCell(spec.statut), gainCell]);
+        // A tier token shows as "token → set piece" for this spec, like in the loots.
+        var className = label.split(' ')[0];
+        var piece = tokenPiece(item.itemId, { className: className, spec: label.slice(className.length + 1) });
+        var objet = piece
+          ? el('td', { 'data-sort': item.name || '' }, [itemLink(item.itemId, item.name), el('span', { class: 'muted', text: ' → ' }), itemLink(piece.itemId, piece.name)])
+          : itemCell(item.itemId, item.name);
+        return el('tr', {}, [objet, el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot }), statutCell(item, spec), gainCell]);
       });
       var title = el('h2', { text: label + ' (' + items.length + ')' });
       title.style.color = classColor[label.split(' ')[0]] || '';
-      holder.appendChild(el('div', { class: 'card' }, [title, detailTable(table(['Objet', 'Emplacement', 'Statut', 'Gain (DPS)'], rows), ['', '', '', 'r'])]));
+      holder.appendChild(foldable(el('div', { class: 'card' }, [title, detailTable(table(['Objet', 'Emplacement', 'Statut', 'Gain (DPS)'], rows), ['', '', '', 'r'])]), 'objets-spec'));
     }
     function roleGrid(role) {
       var rows = DATA.items.filter(function (item) {
-        return item.specs.some(function (spec) { return role.specs.indexOf(spec.classSpec) !== -1; });
+        return item.specs.some(function (spec) { return role.specs.indexOf(spec.classSpec) !== -1 && shown(item, spec); });
       }).sort(function (a, b) {
         return slotOrder(a.slot) - slotOrder(b.slot) || (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' });
       }).map(function (item) {
@@ -849,7 +927,7 @@
         item.specs.forEach(function (spec) { bySpec[spec.classSpec] = spec; });
         return el('tr', {}, [itemCell(item.itemId, item.name), el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot })].concat(role.specs.map(function (label) {
           var spec = bySpec[label];
-          return spec ? treatmentCell(spec.statut) : el('td', {});
+          return shown(item, spec) ? statutCell(item, spec) : el('td', {});
         })));
       });
       if (!rows.length) { return null; }

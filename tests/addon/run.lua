@@ -50,6 +50,23 @@ equal(data and data.raidId, "4", "raidId")
 local wrapped = sampleB64:sub(1, 60) .. "\n" .. sampleB64:sub(61) .. "\n"
 check(GP.Snapshot.parse(wrapped, GL) ~= nil, "Base64 with line breaks parses")
 
+-- Compressed import: gzip then Base64, as the workbook exports it (payload made by zlib from snapshot-sample.json)
+local gzipB64 = readFile(root .. "/tests/addon/payloads/sample-gzip.b64.txt")
+local noLib, noLibError = GP.Snapshot.parse(gzipB64, GL)
+check(noLib == nil and noLibError:find("LibDeflate", 1, true) ~= nil, "compressed snapshot without LibDeflate: clear error")
+local LibDeflate = assert(loadfile(gargulDir .. "/Libs/LibDeflate/LibDeflate.lua"))()
+LibStub = function(name) return name == "LibDeflate" and LibDeflate or nil end
+local zipped, zipError = GP.Snapshot.parse(gzipB64, GL)
+check(zipped ~= nil, "compressed sample parses: " .. tostring(zipError))
+equal(zipped and #zipped.raiders, 3, "compressed sample raider count")
+equal(zipped and zipped.raiders[2].classSpec, data.raiders[2].classSpec, "accents survive compression")
+equal(GP.Compat.gunzip(GP.Compat.decodeBase64Pure(gzipB64)), sampleJson, "gunzip gives the exact JSON back")
+check(#gzipB64 < #sampleB64, "compressed text is shorter")
+for _, cut in ipairs({ 8, 40, 400 }) do
+    local result, message = GP.Snapshot.parse(gzipB64:sub(1, #gzipB64 - cut), GL)
+    check(result == nil and type(message) == "string", "truncated compressed snapshot refused: " .. cut)
+end
+
 -- Raw JSON import
 local raw = GP.Snapshot.parse("  \n" .. sampleJson, GL)
 equal(raw and #raw.raiders, 3, "raw JSON raider count")

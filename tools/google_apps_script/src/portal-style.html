@@ -137,6 +137,14 @@ nav button.active, header .header-tab.active { font-weight: bold; color: var(--a
 .card-head .title-group { display: flex; align-items: center; gap: 12px; }
 .card-head .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .card-head .combo, .card-head .toggle { margin: 0; }
+.card-head label.check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; user-select: none; }
+.card-head label.check input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* Bloc repliable : un clic sur le titre le réduit à sa ligne de titre, un autre le déplie. */
+.card h2.fold { cursor: pointer; user-select: none; }
+.card h2.fold::before { content: '\25BE\00A0'; color: var(--fg-muted); }
+.card.folded > h2.fold::before, .card.folded > .card-head h2.fold::before { content: '\25B8\00A0'; }
+.card.folded > :not(h2):not(.card-head) { display: none; }
+.card.folded > h2.fold, .card.folded > .card-head { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 
 /* 5. Pastilles ------------------------------------------------------------ */
 .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -163,10 +171,14 @@ main table.detail th, main table.detail td { padding: 8px 14px; border-right: 1p
 main table.detail th:last-child, main table.detail td:last-child { border-right: 0; }
 main table.detail th { white-space: normal; vertical-align: bottom; line-height: 1.2; }
 main table.detail tbody tr:nth-child(even) td:not(.P):not(.B):not(.A) { background-color: rgba(255, 255, 255, .035); }
+/* Survol sur toutes les lignes : sans cette règle, celle des lignes alternées l'emporte une ligne sur deux. */
+main table.detail tbody tr:hover td:not(.P):not(.B):not(.A) { background-color: var(--surface-3); }
 main table.detail .fit { width: 1%; } /* colonne ajustée à son contenu */
 main table.detail .c { text-align: center; }
 main table.detail .r { text-align: right; }
 td.calc { color: var(--fg-muted); }
+/* Provenance d'un objet hors raid (BiS List, Looté) : passe à la ligne au lieu d'élargir la colonne. */
+main td.wrap > span.source:not(.sep) { display: inline-block; max-width: 14em; white-space: normal; line-height: 1.3; vertical-align: top; }
 
 /* 7. Boutons -------------------------------------------------------------- */
 button.toggle, a.toggle { display: inline-block; margin: 0 8px 8px 0; padding: 6px 12px; font: inherit; font-weight: 600; text-decoration: none; vertical-align: top; color: var(--accent-ink); background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm); cursor: pointer; }

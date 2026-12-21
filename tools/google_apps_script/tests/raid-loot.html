@@ -1,0 +1,226 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Raid loot import tests</title>
+<pre id="result">Tests did not run.</pre>
+<script src="harness.js"></script>
+<script src="helpers.js"></script>
+<script src="../src/batch.js"></script>
+<script src="../src/schema.js"></script>
+<script src="../src/setup.js"></script>
+<script src="../src/grids.js"></script>
+<script src="../src/roster.js"></script>
+<script src="../src/scores.js"></script>
+<script src="../src/snapshot.js"></script>
+<script src="../src/ledger.js"></script>
+<script src="../src/attendance.js"></script>
+<script src="../src/bisimport.js"></script>
+<script src="../src/raidloot.js"></script>
+<script>
+  (function () {
+    try {
+      var hyjal = [
+        { id: 1, name: 'Dreampiercer', slot: 'two-hand', type: 'polearm', primary_stats: { strength: 21, stamina: 18, spirit: 14 }, other_stats: { min_level: 60 } },
+        { id: 2, name: 'Caster Hood', slot: 'head', type: 'cloth', primary_stats: { stamina: 20, intellect: 18 }, secondary_stats: { spell_power: 29 } },
+        { id: 3, name: 'Dreamcaller\'s Visage', slot: 'head', type: 'mail', primary_stats: { stamina: 27, intellect: 13 }, secondary_stats: { spell_damage: 13, spell_healing: 40, mp5: 8 } },
+        { id: 4, name: 'Agile Vest', slot: 'chest', type: 'leather', primary_stats: { agility: 20 }, secondary_stats: { attack_power: 30 } },
+        { id: 5, name: 'Strong Girdle', slot: 'waist', type: 'plate', primary_stats: { strength: 15 }, secondary_stats: { attack_power: 20, defense: 6 } },
+        { id: 6, name: 'Shawl of the Seventh Vision', slot: 'head', type: 'cloth', primary_stats: { stamina: 26, spirit: 15 }, secondary_stats: { shadow_damage: 37, hit: 1 } },
+        { id: 8, name: 'Libram of the Wild Sky', slot: 'relic', type: 'libram', secondary_stats: { equip_1: 'Judgement casts...' } },
+        { id: 9, name: 'Text Trinket', slot: 'trinket', secondary_stats: { use_1: 'Negates the next Knockback.' } },
+        { id: 10, name: 'Left Claw', slot: 'off hand', type: 'fist weapon', primary_stats: { agility: 10 } },
+        { id: 11, name: 'Caster Shield', slot: 'off hand', type: 'shield', special_stats: { armor: 2468, block: 44 }, primary_stats: { intellect: 11 }, secondary_stats: { spell_power: 18 } },
+        { id: 12, name: 'Tank Plate', slot: 'feet', type: 'plate', primary_stats: { stamina: 30 }, secondary_stats: { defense: 10 } },
+        { id: 13, name: 'Caster Dagger', slot: 'one-hand', type: 'dagger', primary_stats: { intellect: 8 }, secondary_stats: { spell_power: 30 } },
+        { id: 14, name: 'Corrupted Boots of the Warden', slot: 'token' },
+        { id: 15, name: 'Fire Cloak', slot: 'back', type: 'cloth', special_stats: { armor: 50 }, primary_stats: { fire_resistance: 10 } },
+        { id: 16, name: 'Spell Trinket', slot: 'trinket', secondary_stats: { equip_1: 'Increases damage and healing done by magical spells and effects by up to 30.' } },
+        { id: 17, name: 'Rage Trinket', slot: 'trinket', secondary_stats: { use_1: 'Increases attack power by 200 for 20 sec.' } },
+        { id: 18, name: 'Mixed Trinket', slot: 'trinket', secondary_stats: { attack_power: 40, equip_1: 'Increases damage and healing done by magical spells and effects by up to 30.' } },
+        { id: 19, name: 'Agile Axe', slot: 'one-hand', type: 'axe', primary_stats: { agility: 12 } },
+        { id: 21, name: 'Speed Trinket', slot: 'trinket', secondary_stats: { use_1: 'Increases your Attack Speed by 10% for 6 sec.' } },
+        { id: 17068, name: 'Deathbringer', slot: 'one-hand', type: 'axe', secondary_stats: { onhit_1: 'Sends a shadowy bolt at the enemy.' } },
+        { id: 20, name: 'Agile Polearm', slot: 'two-hand', type: 'polearm', primary_stats: { agility: 30 } }
+      ];
+      var onyxia = [
+        { id: 7, name: 'Corrupted Helm of the Sentinel', slot: 'token', other_stats: { min_level: 60, classes: ['Paladin', 'Rogue', 'Priest'] } },
+        { id: 4, name: 'Agile Vest', slot: 'chest', type: 'leather', primary_stats: { agility: 20 } }
+      ];
+      var page = function (bosses, gear) {
+        return { statusCode: 200, body: { result: { pageContext: { loot: [{ raid: 'x', bosses: bosses }], gearData: gear } } } };
+      };
+      var responses = function () {
+        return [
+          page([{ name: 'A', items: [1, 2, 3, 4, 5, 6] }, { name: 'B', items: [8, 9, 10, 11, 12, 13, 14, 999, 15, 16, 17, 18, 19, 20, 21, 17068] }], hyjal),
+          page([{ name: 'Empty', items: [] }], []),
+          page([{ name: 'Onyxia', items: [7, 4] }], onyxia)
+        ];
+      };
+
+      withHarness(function () {
+        seedCoreTabs_();
+        // ALT specs of an item, from every Objets tab (seedCoreTabs_ already lists item 888).
+        var specsOf = function (id, statut) {
+          var labels = [];
+          ITEM_TABS.forEach(function (tab) {
+            var specs = SPEC_COLUMNS.filter(function (spec) { return spec.role === tab.role; });
+            TracerHarness.getRows(tab.name).slice(3).forEach(function (row) {
+              if (row[0] === id) {
+                specs.forEach(function (spec, index) {
+                  if (row[OBJETS_FIRST_SPEC_COLUMN + 2 * index] === (statut || 'ALT')) {
+                    labels.push(spec.label);
+                  }
+                });
+              }
+            });
+          });
+          return labels.sort().join(',');
+        };
+        var slotOf = function (id) {
+          var slot = '';
+          ITEM_TABS.forEach(function (tab) {
+            TracerHarness.getRows(tab.name).slice(3).forEach(function (row) { if (row[0] === id) { slot = row[2]; } });
+          });
+          return slot;
+        };
+        var sorted = function (labels) { return labels.slice().sort().join(','); };
+
+        TracerHarness.setFetchResponses(responses());
+        var summary = importRaidLoot_();
+        equal(TracerHarness.getFetchLog().map(function (entry) { return entry.url; }).join(' '),
+          RAID_LOOT_RAIDS.map(function (raid) { return RAID_LOOT_URL.replace('{slug}', raid.slug); }).join(' '), 'one page per raid');
+        contains(summary, 'à attribuer à la main : Text Trinket, Corrupted Boots of the Warden.', 'unrecognised text without defensive stat, and tokens without classes, listed for manual handling');
+
+        equal(specsOf(1), sorted(['Guerrier Armes', 'Paladin Vindicte',
+          'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie', 'Druide Combat farouche (félin)']),
+          'Strength polearm: polearm users with a physical spec, Druids included (Forever), no Fury (no two-hand)');
+        equal(specsOf(2), sorted([
+          'Mage Arcanes', 'Mage Feu', 'Mage Givre', 'Démoniste Affliction', 'Démoniste Démonologie', 'Démoniste Destruction',
+          'Prêtre Ombre', 'Chaman Élémentaire', 'Druide Équilibre']), 'cloth spell power: casters only, no healers, no melee');
+        equal(specsOf(3), sorted(['Paladin Sacré', 'Chaman Restauration']), 'mail healing item: mail-wearing healers only');
+        equal(specsOf(4), sorted(['Guerrier Armes', 'Guerrier Fureur', 'Paladin Vindicte',
+          'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse', 'Chaman Amélioration',
+          'Druide Combat farouche (félin)', 'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie']), 'agility leather: every physical spec that wears leather');
+        equal(specsOf(5), sorted(['Guerrier Protection', 'Guerrier Armes', 'Guerrier Fureur', 'Paladin Protection', 'Paladin Vindicte']), 'Strength/AP/defense plate: tanks (tank stat) and physical DPS');
+        equal(specsOf(6), sorted(['Démoniste Affliction', 'Démoniste Démonologie', 'Démoniste Destruction', 'Prêtre Ombre']), 'shadow damage: shadow casters only');
+        equal(specsOf(7, 'CLASS_BOUND') + '|' + slotOf(7), sorted(['Paladin Sacré', 'Paladin Protection', 'Paladin Vindicte', 'Voleur Assassinat', 'Voleur Combat',
+          'Voleur Finesse', 'Prêtre Discipline', 'Prêtre Sacré', 'Prêtre Ombre']) + '|Tête', 'token: every spec of its classes, slot from its name');
+        var statutsOf = function (id) {
+          var found = [];
+          ITEM_TABS.forEach(function (tab) {
+            TracerHarness.getRows(tab.name).slice(3).forEach(function (row) {
+              if (row[0] === id) { for (var c = OBJETS_FIRST_SPEC_COLUMN; c < row.length; c += 2) { if (row[c]) { found.push(row[c]); } } }
+            });
+          });
+          return found.filter(function (value, index) { return found.indexOf(value) === index; }).join(',');
+        };
+        equal(statutsOf(7) + '|' + statutsOf(4), 'CLASS_BOUND|ALT', 'tokens CLASS_BOUND, other items ALT');
+        equal(specsOf(8) + '|' + slotOf(8), sorted(['Paladin Sacré', 'Paladin Protection', 'Paladin Vindicte']) + '|Relique', 'stat-less libram: every Paladin spec');
+        equal(specsOf(10), sorted(['Guerrier Fureur', 'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse',
+          'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie']), 'off-hand weapon: dual wielders only');
+        equal(specsOf(11), sorted(['Paladin Protection', 'Chaman Élémentaire']), 'caster shield: spell-spec shield users, no melee');
+        equal(specsOf(13), sorted(['Prêtre Ombre', 'Chaman Élémentaire',
+          'Druide Équilibre', 'Mage Arcanes', 'Mage Feu', 'Mage Givre', 'Démoniste Affliction', 'Démoniste Démonologie', 'Démoniste Destruction']), 'caster dagger (spell power): dagger-using casters, no healers');
+        equal(specsOf(9) + specsOf(14) + specsOf(999), '', 'skipped and unknown items not written');
+        var physical = ['Guerrier Armes', 'Guerrier Fureur', 'Paladin Vindicte',
+          'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse', 'Chaman Amélioration',
+          'Druide Combat farouche (félin)', 'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie'];
+        equal(specsOf(12), sorted(['Guerrier Protection', 'Paladin Protection']),
+          'defensive-only plate: the tanks that wear plate');
+        equal(specsOf(15), sorted(['Guerrier Protection', 'Paladin Protection', 'Druide Combat farouche (ours)']), 'resistance-only cloak: the three tanks');
+        equal(specsOf(16), sorted([
+          'Mage Arcanes', 'Mage Feu', 'Mage Givre', 'Démoniste Affliction', 'Démoniste Démonologie', 'Démoniste Destruction',
+          'Prêtre Ombre', 'Chaman Élémentaire', 'Druide Équilibre']), 'spell damage and healing text: casters only');
+        equal(specsOf(17), sorted(physical), 'attack power text: physical specs');
+        equal(specsOf(21), sorted(physical), 'attack speed text: physical specs only');
+        equal(specsOf(18), sorted(physical), 'numeric attack power wins over a spell text');
+        equal(specsOf(19), sorted(['Guerrier Fureur', 'Paladin Vindicte',
+          'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse',
+          'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie']), 'agility one-hand axe: Rogues included (Forever), no Arms or Enhancement');
+        equal(specsOf(20), sorted(['Guerrier Armes', 'Paladin Vindicte',
+          'Druide Combat farouche (félin)',
+          'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie']), 'agility polearm: feral Druids included (Forever)');
+        equal(raidLootClassify_({ id: 50, slot: 'off hand', type: 'shield', primary_stats: { strength: 10 } }).labels.indexOf('Chaman Amélioration'), -1,
+          'Enhancement never gets a shield');
+        var hitDagger = raidLootClassify_({ id: 51, slot: 'one-hand', type: 'dagger', primary_stats: { stamina: 8 }, secondary_stats: { hit: 1 } }).labels;
+        equal(sorted(hitDagger), sorted(['Guerrier Fureur', 'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse',
+          'Chasseur Maîtrise des bêtes', 'Chasseur Précision', 'Chasseur Survie', 'Druide Combat farouche (félin)']),
+          'weapon with only hit: physical weapon, no casters, no tanks (no tank stat)');
+        equal(raidLootClassify_({ id: 52, slot: 'one-hand', type: 'dagger', primary_stats: { intellect: 5 }, secondary_stats: { hit: 1 } }).labels.indexOf('Voleur Combat'), -1,
+          'weapon with a caster stat stays a caster weapon');
+        var strDefense = raidLootClassify_({ id: 53, slot: 'chest', type: 'plate', primary_stats: { strength: 10, stamina: 32 }, secondary_stats: { defense: 11 } }).labels;
+        equal(sorted(strDefense), sorted(['Guerrier Protection', 'Paladin Protection']), 'strength + defense, no DPS stat: tanks only');
+        var strDefenseExpertise = raidLootClassify_({ id: 54, slot: 'head', type: 'leather', primary_stats: { strength: 21 }, secondary_stats: { expertise: 9, defense: 10 } }).labels;
+        equal(sorted(strDefenseExpertise), sorted(['Guerrier Protection', 'Paladin Protection', 'Druide Combat farouche (ours)']), 'strength + defense + expertise (Roostkeeper\'s Visage): tanks only');
+        equal(raidLootClassify_({ id: 55, slot: 'hands', type: 'plate', secondary_stats: { spell_damage: 10, spell_healing: 31 } }).labels.join(','), 'Paladin Sacré',
+          'healing above damage (Venomclasp Gauntlets): healers only');
+        var prism = raidLootClassify_({ id: 56, slot: 'trinket', secondary_stats: { hit: 1.2, equip_1: 'Chance on harmful spellcast to deal 154 Nature or Arcane damage. Deals 3 times as much damage to Elves.' } }).labels;
+        equal(prism.indexOf('Mage Feu') >= 0 && prism.indexOf('Prêtre Sacré') < 0 && prism.indexOf('Voleur Combat') < 0, true,
+          'hit plus harmful spellcast text (Prism of Duality): casters, no healers, no physical');
+        var melee = ['Guerrier Armes', 'Guerrier Fureur', 'Paladin Vindicte', 'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse', 'Chaman Amélioration', 'Druide Combat farouche (félin)'];
+        var thunderwake = raidLootClassify_({ id: 57, slot: 'hands', type: 'mail', primary_stats: { intellect: 14 }, secondary_stats: { spell_power: 20, hit: 1 } }).labels;
+        equal(thunderwake.filter(function (label) { return melee.indexOf(label) !== -1; }).join(','), '',
+          'spell item without strength or agility (Thunderwake Handguards): no melee DPS');
+        equal(thunderwake.indexOf('Chaman Élémentaire') !== -1, true, 'spell item without strength or agility: casters keep it');
+        var hybrid = raidLootClassify_({ id: 58, slot: 'chest', type: 'plate', primary_stats: { strength: 15, intellect: 10 }, secondary_stats: { spell_power: 12 } }).labels;
+        equal(hybrid.indexOf('Paladin Vindicte') !== -1, true, 'spell item with strength: Retribution keeps it');
+        var thrown = raidLootClassify_({ id: 59, slot: 'ranged', type: 'thrown', primary_stats: { agility: 8 }, secondary_stats: { hit: 1 } }).labels;
+        equal(thrown.indexOf('Chasseur Précision') + thrown.indexOf('Chasseur Survie') + thrown.indexOf('Chasseur Maîtrise des bêtes'), -3,
+          'thrown weapon: no Hunter');
+        equal(thrown.indexOf('Voleur Combat') !== -1, true, 'thrown weapon: Rogues keep it');
+        var soulrip = raidLootClassify_({ id: 60, slot: 'two-hand', type: 'staff', primary_stats: { stamina: 21, intellect: 15, spirit: 31 }, secondary_stats: { spell_damage: 94, spell_healing: 94 } }).labels;
+        equal(soulrip.indexOf('Mage Feu') !== -1 && soulrip.indexOf('Prêtre Sacré') === -1, true,
+          'damage equal to healing (Soulrip Staff): caster staff, no healers');
+        var nightmare = raidLootClassify_({ id: 61, slot: 'neck', secondary_stats: { attack_power_vs_undead: 42, spell_damage_vs_undead: 23 } }).labels;
+        equal(nightmare.indexOf('Voleur Combat') !== -1 && nightmare.indexOf('Mage Feu') !== -1 && nightmare.indexOf('Prêtre Sacré') === -1, true,
+          'attack power and spell damage (Gharalis\' Nightmare): physical specs and casters, no healers');
+        var hood = raidLootClassify_({ id: 62, slot: 'head', type: 'cloth', primary_stats: { intellect: 21, spirit: 21 }, secondary_stats: { crit: 2 } }).labels;
+        equal(hood.filter(function (label) { return melee.indexOf(label) !== -1 || /^Chasseur/.test(label); }).join(','), '',
+          'intellect without a physical stat (Hood of Twisted Renewal): no melee DPS, no Hunter');
+        equal(hood.indexOf('Prêtre Sacré') !== -1 && hood.indexOf('Mage Feu') !== -1, true, 'intellect without a physical stat: healers and casters keep it');
+        var text = function (value) { return { slot: 'trinket', secondary_stats: { use_1: value } }; };
+        equal(Object.keys(raidLootTextFamilies_(text('Increases damage done by Shadow spells and effects by up to 20.'))).join(','), 'school:shadow',
+          'school spell text read as that school only');
+        equal(Object.keys(raidLootTextFamilies_(text('Your critical strikes have a chance to restore 20 energy.'))).join(','), 'generic',
+          'plural critical strikes read as crit');
+        equal(Object.keys(raidLootTextFamilies_(text('Reduces the hit chance of Fear effects against you by 5%.'))).join(','), '',
+          'a hit chance against you is not hit');
+        var preview = classifyRaidLoot_([{ label: 'X', context: { loot: [{ bosses: [{ name: 'A', items: [9, 12, 404] }] }], gearData: hyjal } }]);
+        equal(preview.entries.map(function (entry) { return entry.id + ':' + (entry.rule || entry.reason); }).join(' ') + ' | ' +
+          preview.unknown.map(function (entry) { return entry.id; }).join(','), '9:texte non reconnu 12:défense | 404', 'preview entries share the import rules');
+        equal(specsOf(17068), sorted(['Guerrier Fureur', 'Voleur Assassinat', 'Voleur Combat', 'Voleur Finesse']), 'owner override wins over the rules');
+        var labels = SPEC_COLUMNS.map(function (spec) { return spec.label; });
+        equal(Object.keys(RAID_LOOT_OVERRIDES).filter(function (id) { return RAID_LOOT_OVERRIDES[id].some(function (label) { return labels.indexOf(label) === -1; }); }).join(','), '',
+          'every override names existing spec columns');
+
+        TracerHarness.setFetchResponses(responses());
+        contains(importRaidLoot_(), '0 objet(s) ajouté(s), 0 statut(s)', 'a second import adds nothing');
+
+        TracerHarness.setFetchResponses([{ statusCode: 200, body: { result: { pageContext: { gearData: [] } } } }]);
+        var error = '';
+        try { importRaidLoot_(); } catch (e) { error = e.message; }
+        contains(error, 'a changé de format', 'unexpected page format refused before any write');
+      });
+
+      withHarness(function () {
+        seedCoreTabs_();
+        var spreadsheet = SpreadsheetApp.getActive();
+        var meleeSpecs = SPEC_COLUMNS.filter(function (spec) { return spec.role === 'Melee DPS'; });
+        var fury = OBJETS_FIRST_SPEC_COLUMN + 2 * meleeSpecs.map(function (s) { return s.label; }).indexOf('Guerrier Fureur');
+        var arms = OBJETS_FIRST_SPEC_COLUMN + 2 * meleeSpecs.map(function (s) { return s.label; }).indexOf('Guerrier Armes');
+        writeCells_(spreadsheet.getSheetByName('Objets Melee DPS').getSheetId(), 3, 0, [4, 'Agile Vest', 'Torse']);
+        writeCells_(spreadsheet.getSheetByName('Objets Melee DPS').getSheetId(), 3, fury, ['BIS']);
+        TracerHarness.setFetchResponses(responses());
+        importRaidLoot_();
+        var row = TracerHarness.getRows('Objets Melee DPS')[3];
+        equal(row[fury] + '|' + row[arms], 'BIS|ALT', 'existing BIS kept, empty Statut filled with ALT');
+      });
+
+      document.getElementById('result').textContent = 'PASS: ' + testAssertions + ' assertions';
+    } catch (error) {
+      document.getElementById('result').textContent = 'FAIL: ' + error.stack;
+      try {
+        TracerHarness.uninstall();
+      } catch (ignored) {}
+    }
+  }());
+</script>

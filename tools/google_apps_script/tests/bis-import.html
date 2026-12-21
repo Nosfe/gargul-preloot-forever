@@ -14,12 +14,14 @@
 <script src="../src/ledger.js"></script>
 <script src="../src/attendance.js"></script>
 <script src="../src/bisimport.js"></script>
+<script src="../src/raidloot.js"></script>
 <script>
   (function () {
     try {
       var gear = [
         { id: 100, name: 'Spellweaver\'s Turban', slot: 'head', other_stats: { min_level: 60 } },
-        { id: 105, name: 'Low Helm', slot: 'head', other_stats: { quest_level: 30 } },
+        { id: 105, name: 'Low Helm', slot: 'head', source_type: 'Hyjal Summit', other_stats: { quest_level: 30 } },
+        { id: 106, name: 'Dungeon Helm', slot: 'head', source_type: 'Stratholme' },
         { id: 101, name: 'Dagger', slot: 'one-hand' },
         { id: 102, name: 'Shield', slot: 'off hand' },
         { id: 103, name: 'Idol', slot: 'relic' }
@@ -29,13 +31,25 @@
       var pages = {
         'arcane-mage': { head: list([100]), weapon: list([101]) },
         'frost-mage': { head: list([100]) },
-        'protection-warrior': { head: list([100, 105]), 'off hand': list([102]), weapon: list([101]) },
+        'protection-warrior': { head: list([100, 105, 106]), 'off hand': list([102]), weapon: list([101]) },
         'balance-druid': { ranged: list([103]) }
       };
-      var responses = function () {
-        return Object.keys(BIS_IMPORT_SPECS).map(function (slug) {
-          return { statusCode: 200, body: { result: { pageContext: { bisList: { 'pre-raid-realistic': { gear: { head: list([999]) } }, 'pre-raid': { gear: pages[slug] || {} } }, gearData: gear } } } };
+      // Raid loot tables with the set tokens: the helm token of Onyxia for Hunter, Mage, Druid and for Warrior, Shaman, Warlock.
+      var raidPages = function () {
+        var token = function (id, name, classes) { return { id: id, name: name, slot: 'token', source: 'Onyxia', other_stats: { classes: classes } }; };
+        return RAID_LOOT_RAIDS.map(function (raid) {
+          var gearData = raid.slug === 'onyxia-s-lair'
+            ? [token(701, 'Corrupted Helm of the Warden', ['Hunter', 'Mage', 'Druid']), token(703, 'Corrupted Helm of the Harbinger', ['Warrior', 'Shaman', 'Warlock'])]
+            : [];
+          return { statusCode: 200, body: { result: { pageContext: { loot: [{ bosses: [] }], gearData: gearData } } } };
         });
+      };
+      // wowtbc.gg asks for the first spec page, then the three raid tables, then the other spec pages.
+      var withRaids = function (specResponses) { return specResponses.slice(0, 1).concat(raidPages(), specResponses.slice(1)); };
+      var responses = function () {
+        return withRaids(Object.keys(BIS_IMPORT_SPECS).map(function (slug) {
+          return { statusCode: 200, body: { result: { pageContext: { bisList: { 'pre-raid': { gear: { head: list([999]) } }, t1: { gear: pages[slug] || {} } }, gearData: gear } } } };
+        }));
       };
 
       withHarness(function () {
@@ -52,11 +66,11 @@
 
         TracerHarness.setFetchResponses(responses());
         contains(importForeverBis_(), '6 objet(s) ajouté(s), 1 statut(s) ajouté(s)', 'summary counts added items and filled statuts');
-        equal(TracerHarness.getFetchLog().length, 28, 'one page per spec with a sheet column (no shockadin)');
+        equal(TracerHarness.getFetchLog().length, 31, 'one page per spec with a sheet column (no shockadin), and the three raid tables');
         equal(TracerHarness.getFetchLog()[0].url, 'https://wowtbc.gg/page-data/warcraftforever/bis-list/protection-warrior/page-data.json', 'page data URL');
 
         var caster = rows('Objets Caster DPS');
-        equal(caster.map(function (row) { return row[0] + ':' + row[2]; }).join(','), '100:Tête,101:Arme,103:Relique', 'Pre Raid list only, below the existing row, slot from the item');
+        equal(caster.map(function (row) { return row[0] + ':' + row[2]; }).join(','), '100:Tête,101:Arme,103:Relique', 'T1 list only, below the existing row, slot from the item');
         equal(statutOf(caster[0], 'Mage Arcanes') + '|' + statutOf(caster[0], 'Mage Givre') + '|' + caster[0][OBJETS_FIRST_SPEC_COLUMN + 5] + '|' + statutOf(caster[0], 'Mage Feu'),
           'BIS|IMPACT|30|', 'empty Statut filled with BIS, filled ones and unlisted specs untouched');
         equal(caster[1][1] + '|' + statutOf(caster[1], 'Mage Arcanes') + '|' + statutOf(caster[1], 'Mage Givre'), 'Dagger|BIS|', 'new item BIS only for the specs listing it');
@@ -83,7 +97,7 @@
       });
 
       withHarness(function () {
-        TracerHarness.setFetchResponses(Object.keys(BIS_IMPORT_SPECS).map(function (slug) {
+        TracerHarness.setFetchResponses(withRaids(Object.keys(BIS_IMPORT_SPECS).map(function (slug) {
           var lists = {};
           if (slug === 'fire-mage') {
             lists = { neck: list([201, 202, 203, 204, 205, 206, 207]), 'finger 1': list([301, 302]), 'finger 2': list([302, 303]) };
@@ -91,20 +105,62 @@
           if (slug === 'combat-rogue') {
             lists = { 'off hand': list([401]) };
           }
+          if (slug === 'frost-mage') {
+            lists = { head: list([601, 602]), chest: list([611, 612]) };
+          }
+          if (slug === 'arcane-mage') {
+            var withDelta = function (ids, deltas) { return list(ids).map(function (entry, index) { entry.delta = deltas[index]; return entry; }); };
+            lists = {
+              weapon: withDelta([501, 502, 503], [undefined, 0, -0.5]),
+              neck: withDelta([511, 512, 513, 514, 515, 516, 517], [undefined, 0, 0, 0, -1, -1, -1]),
+              back: withDelta([521, 522, 523], [undefined, -1, 0]),
+              'finger 1': withDelta([531, 201, 532], [undefined, 0, 0])
+            };
+          }
           var pvp = [
             { id: 201, name: 'Premier Warlord\'s Magus Cowl', source_type: 'Honor Vendor' },
             { id: 202, name: 'Grand Marshal\'s Spellblade', source_type: 'Honor Vendor' },
             { id: 203, name: 'Premier General\'s Magus Trousers', source_type: 'Honor Vendor' },
             { id: 204, name: 'Warlord\'s Command Reward', source_type: 'Quest' },
-            { id: 401, name: 'Off-hand Sword', slot: 'one-hand' }
+            { id: 401, name: 'Off-hand Sword', slot: 'one-hand' },
+            { id: 517, name: 'Dungeon Amulet', source_type: 'Stratholme' },
+            // Mage tier helm: becomes the Hunter-Mage-Druid helm token; the Warrior tier helm listed as an alternative becomes its own token.
+            { id: 601, name: 'Manaflare Crown', slot: 'head', set: 'Manaflare Regalia', source: 'Onyxia', source_type: 'Onyxia\'s Lair', other_stats: { classes: ['Mage'] } },
+            { id: 602, name: 'Warrior Tier Helm', slot: 'head', set: 'Warrior Set', source: 'Onyxia', source_type: 'Onyxia\'s Lair', other_stats: { classes: ['Warrior'] } },
+            // A set piece from a boss without a token is kept.
+            { id: 611, name: 'Eskhandar\'s Vest', slot: 'chest', set: 'Spirit of Eskhandar', source: 'Onyxia', source_type: 'Onyxia\'s Lair' },
+            { id: 612, name: 'Raid Robe', slot: 'chest', source_type: 'Hyjal Summit' }
           ];
-          return { statusCode: 200, body: { result: { pageContext: { bisList: { 'pre-raid': { gear: lists } }, gearData: pvp } } } };
-        }));
+          // Every other alternative drops in a T1 raid.
+          [205, 206, 207, 303, 503, 514, 515, 516, 522, 523].forEach(function (id) { pvp.push({ id: id, name: 'Raid item ' + id, source_type: 'Barrow Deeps' }); });
+          return { statusCode: 200, body: { result: { pageContext: { bisList: { t1: { gear: lists } }, gearData: pvp } } } };
+        })));
         var fetched = fetchForeverBisLists_();
         equal(fetched.specs['Mage Feu'].map(function (entry) { return entry.id + ':' + entry.statut; }).join(','),
-          '203:BIS,204:ALT,205:ALT,206:ALT,301:BIS,302:BIS,303:ALT',
-          'PvP rank 13/14 left out (rank 12 and non-PvP kept), then the chosen item BIS and three ALT; BIS for one ring wins over ALT for the other');
+          '203:BIS,205:ALT,206:ALT,207:ALT,301:BIS,302:BIS,303:ALT',
+          'PvP rank 13/14 left out (rank 12 and non-PvP kept), then the chosen item BIS and every other T1-raid item ALT (the quest reward left out); BIS for one ring wins over ALT for the other');
+        equal(fetched.specs['Mage Arcanes'].map(function (entry) { return entry.id + ':' + entry.statut; }).join(','),
+          '501:BIS,502:BIS,503:ALT,511:BIS,512:BIS,513:BIS,514:ALT,515:ALT,516:ALT,521:BIS,522:ALT,523:ALT,531:BIS,532:BIS',
+          'Equals right after the chosen item are BIS (at most two), the rest ALT; an Equals after a lower item stays ALT; a left-out PvP Equals does not break the run; BIS items come from anywhere, ALT ones only from a T1 raid');
+        equal(fetched.specs['Mage Givre'].map(function (entry) { return entry.id + ':' + entry.statut; }).join(','), '701:CLASS_BOUND,703:CLASS_BOUND,611:BIS,612:ALT',
+          'a tier piece becomes the token of its boss, slot and class (always CLASS_BOUND, even for a BIS piece); a set piece without a token is kept');
+        equal(fetched.items[701].name + '|' + fetched.items[701].slot, 'Corrupted Helm of the Warden|Tête', 'the token is written with its own name, in the piece slot');
+        equal(Boolean(fetched.items[601] || fetched.items[602]), false, 'the tier pieces themselves are not listed');
+        equal(JSON.stringify(fetched.bisTokens['Mage Givre']), '[701]', 'only the token of a BIS tier piece is kept for the portal, not the alternative one');
         equal(fetched.items[401].slot, 'Main gauche', 'a one-hand weapon chosen for the off hand goes to Main gauche');
+        equal(JSON.stringify(fetched.bisOffHands['Voleur Combat']) + '|' + JSON.stringify(fetched.bisOffHands['Mage Feu']), '[401]|[]',
+          'the off-hand weapons are kept per spec for the portal');
+        equal(fetched.bisSources[203] + '|' + fetched.bisSources[205] + '|' + fetched.bisSources[612], 'Honneur (PvP)|undefined|undefined',
+          'the source is kept for items outside the T1 raids only');
+        equal([
+          bisImportSourceLabel_({ source_type: 'Crafted', source: 'Blacksmithing' }),
+          bisImportSourceLabel_({ source_type: 'Reputation', source: 'The Watchers - Exalted' }),
+          bisImportSourceLabel_({ source_type: '125 Tarnished Undermine Real', source: 'Pix Xizzix (STV)' }),
+          bisImportSourceLabel_({ source_type: 'Quest (Alliance)', source: 'Your Final Reward' }),
+          bisImportSourceLabel_({ source: 'World drop' }),
+          bisImportSourceLabel_({ source_type: 'Honor Vendor', source: 'PvP' })
+        ].join(' / '), 'Craft (Forge) / Réputation : The Watchers - Exalted / Monnaie : 125 Tarnished Undermine Real (Pix Xizzix (STV)) / Quête : Your Final Reward / Drop aléatoire / Honneur (PvP)',
+          'sources read in French');
       });
 
       document.getElementById('result').textContent = 'PASS: ' + testAssertions + ' assertions';

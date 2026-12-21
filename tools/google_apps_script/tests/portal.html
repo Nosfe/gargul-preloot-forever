@@ -6,6 +6,7 @@
 <script src="helpers.js"></script>
 <script src="../src/batch.js"></script>
 <script src="../src/schema.js"></script>
+<script src="../src/bisimport.js"></script>
 <script src="../src/setup.js"></script>
 <script src="../src/grids.js"></script>
 <script src="../src/roster.js"></script>
@@ -46,7 +47,7 @@
         PropertiesService.getDocumentProperties().setProperty(WCL_PARSE_DETAILS_PROPERTY,
           JSON.stringify({ Ana: { best: 85, median: 75, value: 80 }, Cid: { best: 99, median: 70, value: 84.5 } }));
         var data = buildRaiderPortalData_(spreadsheet);
-        equal(Object.keys(data).join(','), 'tierId,tierStart,wowhead,wclCharacterUrl,armoryCharacterUrl,classes,parseColors,roles,raiders,items,loots,raids', 'only the portal fields are sent');
+        equal(Object.keys(data).join(','), 'tierId,tierStart,wowhead,wclCharacterUrl,armoryCharacterUrl,classes,parseColors,roles,raiders,items,loots,raids,bisTokens,bisOffHands,bisSources', 'only the portal fields are sent');
         equal(data.wowhead + '|' + wowheadPath_('') + '|' + wowheadPath_('TBC') + '|' + wowheadPath_('<script>'), 'forever|forever|forever|forever', 'Wowhead links always Forever, whatever Config holds');
         equal(data.wclCharacterUrl + '|' + portalWclCharacterUrl_('Forever', ''), 'https://forever.warcraftlogs.com/character/eu/secret-realm/{name}|', 'WCL character pages from Serveur WCL, none when unset');
         equal(portalWclCharacterUrl_('Forever', 'eu/sora'), 'https://forever.warcraftlogs.com/character/eu/sora/{name}', 'Forever uses the Forever WCL site');
@@ -56,6 +57,11 @@
         equal(data.armoryCharacterUrl + '|' + portalArmoryCharacterUrl_('TBC', 'us/x'), 'https://worldofwarcraft.blizzard.com/fr-fr/forever/eu/armory/character/{name}|https://worldofwarcraft.blizzard.com/fr-fr/forever/us/armory/character/{name}', 'Armory always Forever, region from Serveur WCL');
         equal(portalArmoryCharacterUrl_('Forever', 'eu/sora') + '|' + portalArmoryCharacterUrl_('Forever', ''), 'https://worldofwarcraft.blizzard.com/fr-fr/forever/eu/armory/character/{name}|https://worldofwarcraft.blizzard.com/fr-fr/forever/eu/armory/character/{name}', 'Forever Armory: no realm, EU by default');
         equal(JSON.stringify(data).split('secret-realm').length, 2, 'Serveur WCL only reaches the page inside the WCL link');
+        equal(JSON.stringify(data.bisTokens), '{}', 'no BiS tokens before a BiS T1 import');
+        PropertiesService.getDocumentProperties().setProperty(BIS_TOKENS_PROPERTY, JSON.stringify({ 'Mage Arcanes': [279031] }));
+        equal(JSON.stringify(buildRaiderPortalData_(spreadsheet).bisTokens), '{"Mage Arcanes":[279031]}', 'BiS tokens saved by the BiS T1 import reach the portal');
+        PropertiesService.getDocumentProperties().setProperty(BIS_TOKENS_PROPERTY, 'pas du json');
+        equal(JSON.stringify(buildRaiderPortalData_(spreadsheet).bisTokens), '{}', 'unreadable BiS tokens are ignored');
         equal(data.tierId + '|' + data.tierStart, 't1|2026-10-01', 'active tier and its start');
 
         var ana = data.raiders.filter(function (r) { return r.name === 'Ana'; })[0];

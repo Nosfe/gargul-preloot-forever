@@ -53,6 +53,9 @@ function submitResetWorkbook(password) {
     var properties = PropertiesService.getDocumentProperties();
     properties.deleteProperty(TEST_DATA_PROPERTY);
     properties.deleteProperty(WCL_PARSE_DETAILS_PROPERTY);
+    properties.deleteProperty(BIS_TOKENS_PROPERTY);
+    properties.deleteProperty(BIS_OFF_HANDS_PROPERTY);
+    properties.deleteProperty(BIS_SOURCES_PROPERTY);
 
     var sheetsMetadata = Sheets.Spreadsheets.get(spreadsheetId, {
       fields: 'sheets(properties.sheetId,conditionalFormats,bandedRanges.bandedRangeId,protectedRanges(protectedRangeId,description))'

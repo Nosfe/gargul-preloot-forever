@@ -1,10 +1,25 @@
-// Menu action: pre-raid BiS lists of WoW Forever from wowtbc.gg, per slot the chosen item as BIS and the next ones as ALT.
+// Menu action: T1 BiS lists of WoW Forever from wowtbc.gg, per slot the chosen item and the sim's equals as BIS, every other listed item from the T1 raids as ALT.
 // Re-runnable: listed items are added once per Objets tab, and a Statut is only written into an empty cell.
 var BIS_IMPORT_URL = 'https://wowtbc.gg/page-data/warcraftforever/bis-list/{slug}/page-data.json';
-// The "Pre Raid" tab of the site (the other one, "pre-raid-realistic", leaves out the hardest items).
-var BIS_IMPORT_LIST = 'pre-raid';
-// Alternatives kept as ALT after the chosen item, per slot.
-var BIS_IMPORT_ALT_COUNT = 3;
+// The "T1" tab of the site (owner, 2026-12-21; the other tabs are "pre-raid" and "pre-raid-realistic").
+var BIS_IMPORT_LIST = 't1';
+// Alternatives the sim rates "Equals" (delta 0) right after the chosen item are BIS too, at most this many (owner, 2026-12-21).
+var BIS_IMPORT_EQUAL_COUNT = 2;
+// ALT items come from the T1 raids only, as wowtbc.gg names their source (owner, 2026-12-21); a BIS item may come from anywhere.
+var BIS_IMPORT_ALT_SOURCES = ['Hyjal Summit', 'Barrow Deeps', 'Onyxia\'s Lair'];
+// Document property: { "Classe Spé": [token ID, ...] } of the tokens whose tier piece is BiS for the spec. Only the portal's
+// BiS List reads it, to show the piece; the token's Statut stays CLASS_BOUND, so it never counts as a BiS loot.
+var BIS_TOKENS_PROPERTY = 'bisTokens';
+// Document property: { "Classe Spé": [item ID, ...] } of the weapons BIS in the spec's off-hand list. The Emplacement is one per item
+// for every spec, so the portal's BiS List reads this to put a spec's off-hand weapons in Main gauche and the others in Arme.
+var BIS_OFF_HANDS_PROPERTY = 'bisOffHands';
+// Document property: { item ID: source } of the listed items that do not drop in a T1 raid (craft, reputation, currency, quest,
+// dungeon...). They are never looted, so the portal's BiS List shows the source in Looté instead of a mark.
+var BIS_SOURCES_PROPERTY = 'bisSources';
+var BIS_IMPORT_PROFESSIONS = {
+  'Alchemy': 'Alchimie', 'Blacksmithing': 'Forge', 'Enchanting': 'Enchantement', 'Engineering': 'Ingénierie',
+  'Jewelcrafting': 'Joaillerie', 'Leatherworking': 'Travail du cuir', 'Tailoring': 'Couture'
+};
 // PvP rank 13 and 14 rewards (Warlord / Field Marshal armour, High Warlord / Grand Marshal weapons) are left out.
 var BIS_IMPORT_EXCLUDED_PVP = /\b(High Warlord|Warlord|Field Marshal|Grand Marshal)'s\b/;
 
@@ -66,13 +81,51 @@ function importForeverBis_() {
     summary = built.summary;
     return built.requests;
   });
+  PropertiesService.getDocumentProperties().setProperty(BIS_TOKENS_PROPERTY, JSON.stringify(lists.bisTokens));
+  PropertiesService.getDocumentProperties().setProperty(BIS_OFF_HANDS_PROPERTY, JSON.stringify(lists.bisOffHands));
+  PropertiesService.getDocumentProperties().setProperty(BIS_SOURCES_PROPERTY, JSON.stringify(lists.bisSources));
   return summary;
 }
 
+// Set tokens of the T1 raids, read from the raid loot tables (raidloot.js): [{ id, name, source, slot, classes }].
+function fetchBisImportTokens_() {
+  var tokens = [];
+  RAID_LOOT_RAIDS.forEach(function (raid) {
+    var response = UrlFetchApp.fetch(RAID_LOOT_URL.replace('{slug}', raid.slug), { muteHttpExceptions: true });
+    if (response.getResponseCode() !== 200) {
+      throw new Error('wowtbc.gg ne répond pas pour ' + raid.label + ' (HTTP ' + response.getResponseCode() + ').');
+    }
+    raidLootPageContext_(response.getContentText(), raid.label).gearData.forEach(function (info) {
+      var classes = (info.other_stats || {}).classes;
+      if (info.slot === 'token' && Array.isArray(classes)) {
+        tokens.push({ id: info.id, name: normalizeCellString_(info.name).trim(), source: info.source, slot: raidLootSlot_(info), classes: classes });
+      }
+    });
+  });
+  return tokens;
+}
+
+// The token that drops instead of this set piece: same boss, same slot, a class in common (owner, 2026-12-21); else null.
+function bisImportTokenFor_(info, slot, tokens) {
+  var classes = (info.other_stats || {}).classes;
+  if (!info.set || !info.source || !Array.isArray(classes)) {
+    return null;
+  }
+  return tokens.filter(function (token) {
+    return token.source === info.source && token.slot === slot &&
+      classes.some(function (name) { return token.classes.indexOf(name) !== -1; });
+  })[0] || null;
+}
+
 // { items: { id: { name, slot, level } }, specs: { label: [{ id, statut }, ...] } } read from every spec page.
+// A set piece that drops as a token is listed as its token, so the list matches what the boss drops.
 function fetchForeverBisLists_() {
   var items = Object.create(null);
   var specs = Object.create(null);
+  var bisTokens = Object.create(null);
+  var bisOffHands = Object.create(null);
+  var bisSources = Object.create(null);
+  var tokens = null;
   Object.keys(BIS_IMPORT_SPECS).forEach(function (slug) {
     var response = UrlFetchApp.fetch(BIS_IMPORT_URL.replace('{slug}', slug), { muteHttpExceptions: true });
     if (response.getResponseCode() !== 200) {
@@ -88,24 +141,48 @@ function fetchForeverBisLists_() {
     if (!lists || !Array.isArray(context.gearData)) {
       throw new Error('la page wowtbc.gg ' + slug + ' a changé de format, rien n\'a été importé.');
     }
+    // The raid loot tables, for the tokens, once the first spec page is known to be readable.
+    tokens = tokens || fetchBisImportTokens_();
     var gear = Object.create(null);
     context.gearData.forEach(function (entry) { gear[entry.id] = entry; });
     var statutById = Object.create(null);
     var order = [];
+    var offHands = bisOffHands[BIS_IMPORT_SPECS[slug]] = [];
     // Slots like "finger 1", "trinket 2", "weapon", "off hand": each list starts with the chosen item.
     Object.keys(lists).forEach(function (listSlot) {
       var listKey = listSlot.replace(/\s+\d+$/, '');
-      (Array.isArray(lists[listSlot]) ? lists[listSlot] : []).filter(function (entry) {
+      var kept = (Array.isArray(lists[listSlot]) ? lists[listSlot] : []).filter(function (entry) {
         var info = gear[entry && entry.id] || {};
         return entry && typeof entry.id === 'number' &&
           !(info.source_type === 'Honor Vendor' && BIS_IMPORT_EXCLUDED_PVP.test(String(info.name || entry.name || '')));
-      }).slice(0, 1 + BIS_IMPORT_ALT_COUNT).forEach(function (entry, index) {
+      });
+      // The chosen item, then the "Equals" that follow it without a break (delta 0), up to BIS_IMPORT_EQUAL_COUNT.
+      var bisCount = 1;
+      while (bisCount < kept.length && bisCount <= BIS_IMPORT_EQUAL_COUNT && kept[bisCount].delta === 0) {
+        bisCount += 1;
+      }
+      // Every other listed alternative from a T1 raid is ALT (owner, 2026-12-21: the whole list, PvP rank 13-14 aside).
+      kept.forEach(function (entry, index) {
         var id = entry.id;
         var info = gear[id] || {};
+        if (index >= bisCount && BIS_IMPORT_ALT_SOURCES.indexOf(info.source_type) === -1) {
+          return;
+        }
         // A one-hand weapon chosen for the off hand (dual wield) sits in Main gauche.
         var slot = listKey === 'off hand' && info.slot === 'one-hand' ? 'Main gauche' : BIS_IMPORT_SLOTS[info.slot] || BIS_IMPORT_SLOTS[listKey];
         if (!slot) {
           return;
+        }
+        var token = bisImportTokenFor_(info, slot, tokens);
+        if (token) {
+          id = token.id;
+          info = { name: token.name, other_stats: { min_level: 60 } };
+        }
+        if (!token && BIS_IMPORT_ALT_SOURCES.indexOf(info.source_type) === -1) {
+          bisSources[id] = bisImportSourceLabel_(info);
+        }
+        if (listKey === 'off hand' && index < bisCount && offHands.indexOf(id) === -1) {
+          offHands.push(id);
         }
         if (!items[id]) {
           // Level from which the item can be obtained: required level, else quest level, else unknown (60).
@@ -116,19 +193,64 @@ function fetchForeverBisLists_() {
         if (!statutById[id]) {
           order.push(id);
         }
-        // BIS in one list (e.g. second ring) wins over ALT in another.
-        if (index === 0 || statutById[id] !== 'BIS') {
-          statutById[id] = index === 0 ? 'BIS' : 'ALT';
+        // A token is always CLASS_BOUND, even for a BIS tier piece (owner, 2026-12-21).
+        // Otherwise BIS in one list (e.g. second ring) wins over ALT in another.
+        if (token) {
+          statutById[id] = RAID_LOOT_TOKEN_STATUT;
+          var listed = bisTokens[BIS_IMPORT_SPECS[slug]] = bisTokens[BIS_IMPORT_SPECS[slug]] || [];
+          if (index < bisCount && listed.indexOf(id) === -1) {
+            listed.push(id);
+          }
+        } else if (index < bisCount || statutById[id] !== 'BIS') {
+          statutById[id] = index < bisCount ? 'BIS' : 'ALT';
         }
       });
     });
     specs[BIS_IMPORT_SPECS[slug]] = order.map(function (id) { return { id: id, statut: statutById[id] }; });
   });
-  return { items: items, specs: specs };
+  return { items: items, specs: specs, bisTokens: bisTokens, bisOffHands: bisOffHands, bisSources: bisSources };
+}
+
+// How an item outside the T1 raids is obtained, in French, from wowtbc.gg source_type and source.
+function bisImportSourceLabel_(info) {
+  var type = normalizeCellString_(info.source_type).trim();
+  var source = normalizeCellString_(info.source).trim();
+  var detail = function (separator, text) { return text ? separator + text : ''; };
+  if (type === 'Crafted') {
+    return 'Craft' + detail(' ', source ? '(' + (BIS_IMPORT_PROFESSIONS[source] || source) + ')' : '');
+  }
+  if (/^Quest/.test(type)) {
+    return 'Quête' + detail(' : ', source);
+  }
+  if (type === 'Reputation') {
+    return 'Réputation' + detail(' : ', source);
+  }
+  if (type === 'Honor Vendor') {
+    return 'Honneur (PvP)';
+  }
+  var price = type.match(/^(\d+)\s+(.+)$/);
+  if (price) {
+    return 'Monnaie : ' + price[1] + ' ' + price[2] + detail(' ', source ? '(' + source + ')' : '');
+  }
+  if (!type) {
+    return !source || /world drop/i.test(source) ? 'Drop aléatoire' : source;
+  }
+  return 'Drop : ' + type + detail(' ', source ? '(' + source + ')' : '');
+}
+
+function buildBisImportRequests_(spreadsheet, lists) {
+  var built = buildItemListRequests_(spreadsheet, lists);
+  return {
+    requests: built.requests,
+    summary: 'BiS T1 wowtbc.gg importés (BIS et « Equals » en BIS, le reste de la liste en ALT s\'il vient de ' + BIS_IMPORT_ALT_SOURCES.join(', ') + ', pièces de set remplacées par leur jeton, sans PvP rang 13/14) : ' +
+      built.addedTotal + ' objet(s) ajouté(s), ' + built.filledTotal + ' statut(s) ajouté(s) sur des objets déjà listés.\n' + built.lines.join('\n') +
+      '\nLes statuts déjà remplis n\'ont pas été modifiés.'
+  };
 }
 
 // Per Objets tab: new rows below the last item (by slot, then acquisition level), and the Statut in the empty cells of listed items.
-function buildBisImportRequests_(spreadsheet, lists) {
+// lists: { items: { id: { name, slot, level } }, specs: { label: [{ id, statut }, ...] } }.
+function buildItemListRequests_(spreadsheet, lists) {
   var requests = [];
   var addedTotal = 0;
   var filledTotal = 0;
@@ -217,12 +339,7 @@ function buildBisImportRequests_(spreadsheet, lists) {
     lines.push(itemTab.name + ' : ' + newIds.length + ' objet(s) ajouté(s)' + (filled ? ', ' + filled + ' statut(s) ajouté(s)' : '') + '.');
   });
 
-  return {
-    requests: requests,
-    summary: 'BiS pré-raid wowtbc.gg importés (BIS + ' + BIS_IMPORT_ALT_COUNT + ' ALT par emplacement, sans PvP rang 13/14) : ' +
-      addedTotal + ' objet(s) ajouté(s), ' + filledTotal + ' statut(s) ajouté(s) sur des objets déjà listés.\n' + lines.join('\n') +
-      '\nLes statuts déjà remplis n\'ont pas été modifiés.'
-  };
+  return { requests: requests, addedTotal: addedTotal, filledTotal: filledTotal, lines: lines };
 }
 
 // Menu action: empties every Objets tab below its header, after a confirmation.
@@ -254,5 +371,8 @@ function clearAllItems_() {
       return { updateCells: { range: { sheetId: sheet.getSheetId(), startRowIndex: 3 }, fields: 'userEnteredValue' } };
     });
   });
+  PropertiesService.getDocumentProperties().deleteProperty(BIS_TOKENS_PROPERTY);
+  PropertiesService.getDocumentProperties().deleteProperty(BIS_OFF_HANDS_PROPERTY);
+  PropertiesService.getDocumentProperties().deleteProperty(BIS_SOURCES_PROPERTY);
   return 'Objets vidés : ' + count + ' objet(s) effacé(s) des onglets Objets.';
 }

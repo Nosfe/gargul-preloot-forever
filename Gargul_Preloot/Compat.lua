@@ -99,6 +99,34 @@ function Compat.base64Decode(GL, b64)
     return Compat.decodeBase64Pure(b64)
 end
 
+--- Does this text start like a gzip file?
+function Compat.isGzip(bytes)
+    return bytes:sub(1, 2) == "\31\139"
+end
+
+--- Gunzip with the LibDeflate that Gargul ships; nil and a French error when absent or when the data is damaged.
+function Compat.gunzip(bytes)
+    local lib = LibStub and LibStub("LibDeflate", true)
+    if not lib or type(lib.DecompressDeflate) ~= "function" then
+        return nil, "LibDeflate introuvable, snapshot compressé illisible"
+    end
+
+    -- 10-byte header without optional fields (deflate, no flags), raw deflate data, then CRC32 and length (4 bytes each).
+    local damaged = "snapshot compressé incomplet ou abîmé, recopiez-le en entier"
+    if #bytes < 18 or bytes:byte(3) ~= 8 or bytes:byte(4) ~= 0 then
+        return nil, damaged
+    end
+    local ok, text, left = pcall(lib.DecompressDeflate, lib, bytes:sub(11))
+    if not ok or type(text) ~= "string" or left ~= 8 then
+        return nil, damaged
+    end
+    local a, b, c, d = bytes:byte(-4, -1)
+    if a + b * 256 + c * 65536 + d * 16777216 ~= #text then
+        return nil, damaged
+    end
+    return text
+end
+
 --- Is this the server label GetRealmName() returns (case, spaces and hyphens ignored), as Gargul checks it?
 local function isRealmName(value)
     local realm = type(GetRealmName) == "function" and GetRealmName() or ""

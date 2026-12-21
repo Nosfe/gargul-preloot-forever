@@ -35,8 +35,8 @@
         throw new Error('Snapshot payload textarea not found in dialog');
       }
       var payload = match[1];
-      var bytes = Utilities.base64Decode(payload, Utilities.Charset.UTF_8);
-      var json = Utilities.newBlob(bytes).getDataAsString();
+      var bytes = Utilities.base64Decode(payload);
+      var json = Utilities.ungzip(Utilities.newBlob(bytes)).getDataAsString();
       return {
         payload: payload,
         parsed: JSON.parse(json)

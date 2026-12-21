@@ -132,7 +132,10 @@ function buildRaiderPortalData_(spreadsheet) {
       };
     }),
     loots: loots,
-    raids: raids
+    raids: raids,
+    bisTokens: portalJsonProperty_(BIS_TOKENS_PROPERTY),
+    bisOffHands: portalJsonProperty_(BIS_OFF_HANDS_PROPERTY),
+    bisSources: portalJsonProperty_(BIS_SOURCES_PROPERTY)
   };
 }
 
@@ -228,6 +231,16 @@ function portalItemInfo_(itemStates) {
 }
 
 // yyyy-MM-dd from a sheet date, a date serial or ISO text; '' otherwise.
+// An object saved by the BiS T1 import (BiS tokens and off-hand weapons per spec, sources per item); {} when none or unreadable.
+function portalJsonProperty_(property) {
+  try {
+    var parsed = JSON.parse(PropertiesService.getDocumentProperties().getProperty(property) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (error) {
+    return {};
+  }
+}
+
 function portalIsoDate_(value) {
   if (value instanceof Date) {
     return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
