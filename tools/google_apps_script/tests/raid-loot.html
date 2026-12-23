@@ -86,6 +86,9 @@
 
         TracerHarness.setFetchResponses(responses());
         var summary = importRaidLoot_();
+        var saved = JSON.parse(PropertiesService.getDocumentProperties().getProperty(RAID_LOOT_ORIGINS_PROPERTY));
+        equal(Object.keys(saved).join('|') + ' ' + JSON.stringify(saved['Hyjal Summit'].B.slice(0, 3)) + ' ' + JSON.stringify(saved['Onyxia\'s Lair']),
+          'Hyjal Summit|Barrow Deeps|Onyxia\'s Lair [8,9,10] {"Onyxia":[7,4]}', 'the boss of every drop is saved for the portal, unknown items included');
         equal(TracerHarness.getFetchLog().map(function (entry) { return entry.url; }).join(' '),
           RAID_LOOT_RAIDS.map(function (raid) { return RAID_LOOT_URL.replace('{slug}', raid.slug); }).join(' '), 'one page per raid');
         contains(summary, 'à attribuer à la main : Text Trinket, Corrupted Boots of the Warden.', 'unrecognised text without defensive stat, and tokens without classes, listed for manual handling');

@@ -56,6 +56,7 @@ function submitResetWorkbook(password) {
     properties.deleteProperty(BIS_TOKENS_PROPERTY);
     properties.deleteProperty(BIS_OFF_HANDS_PROPERTY);
     properties.deleteProperty(BIS_SOURCES_PROPERTY);
+    properties.deleteProperty(RAID_LOOT_ORIGINS_PROPERTY);
 
     var sheetsMetadata = Sheets.Spreadsheets.get(spreadsheetId, {
       fields: 'sheets(properties.sheetId,conditionalFormats,bandedRanges.bandedRangeId,protectedRanges(protectedRangeId,description))'

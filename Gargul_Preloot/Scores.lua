@@ -27,9 +27,9 @@ function Scores.bisRatio(raider)
 end
 
 --- Impact Score = (Tier Presence / Tier Presence Max) × parse × item gain in DPS / (Impact loots + 1), only for an IMPACT
---- Statut; nil for tanks or a missing operand; a null gain counts as 0 like the workbook. Used to check the snapshot's scores.
+--- Statut, tanks included like every role (owner, 2026-12-23); nil for a missing operand; a null gain counts as 0 like the workbook. Used to check the snapshot's scores.
 function Scores.impactScore(raider, itemSpec)
-    if type(raider) ~= "table" or raider.role == "TANK" or type(itemSpec) ~= "table" or itemSpec.statut ~= "IMPACT" then
+    if type(raider) ~= "table" or type(itemSpec) ~= "table" or itemSpec.statut ~= "IMPACT" then
         return nil
     end
 

@@ -7,6 +7,7 @@
 <script src="../src/batch.js"></script>
 <script src="../src/schema.js"></script>
 <script src="../src/bisimport.js"></script>
+<script src="../src/raidloot.js"></script>
 <script src="../src/setup.js"></script>
 <script src="../src/grids.js"></script>
 <script src="../src/roster.js"></script>
@@ -47,7 +48,7 @@
         PropertiesService.getDocumentProperties().setProperty(WCL_PARSE_DETAILS_PROPERTY,
           JSON.stringify({ Ana: { best: 85, median: 75, value: 80 }, Cid: { best: 99, median: 70, value: 84.5 } }));
         var data = buildRaiderPortalData_(spreadsheet);
-        equal(Object.keys(data).join(','), 'tierId,tierStart,wowhead,wclCharacterUrl,armoryCharacterUrl,classes,parseColors,roles,raiders,items,loots,raids,bisTokens,bisOffHands,bisSources', 'only the portal fields are sent');
+        equal(Object.keys(data).join(','), 'tierId,tierStart,wowhead,wclCharacterUrl,armoryCharacterUrl,classes,parseColors,roles,raiders,items,loots,raids,bisTokens,bisOffHands,bisSources,itemOrigins', 'only the portal fields are sent');
         equal(data.wowhead + '|' + wowheadPath_('') + '|' + wowheadPath_('TBC') + '|' + wowheadPath_('<script>'), 'forever|forever|forever|forever', 'Wowhead links always Forever, whatever Config holds');
         equal(data.wclCharacterUrl + '|' + portalWclCharacterUrl_('Forever', ''), 'https://forever.warcraftlogs.com/character/eu/secret-realm/{name}|', 'WCL character pages from Serveur WCL, none when unset');
         equal(portalWclCharacterUrl_('Forever', 'eu/sora'), 'https://forever.warcraftlogs.com/character/eu/sora/{name}', 'Forever uses the Forever WCL site');

@@ -177,7 +177,7 @@ function buildSnapshotRaiders_(rosterRows) {
   return { raiders: raiders, errors: errors };
 }
 
-// Adds to each item the full Impact score of every non-tank raider whose spec has Statut IMPACT on it (Roster order).
+// Adds to each item the full Impact score of every raider whose spec has Statut IMPACT on it (Roster order), tanks included.
 function addImpactScores_(items, raiders) {
   (items || []).forEach(function (item) {
     var specByLabel = Object.create(null);
@@ -188,7 +188,7 @@ function addImpactScores_(items, raiders) {
     (raiders || []).forEach(function (raider) {
       var spec = specByLabel[raider.classSpec];
       var score = spec ? impactScore_(raider.tierPresence, raider.tierPresenceMax, raider.dpsParse, raider.impactLootCount,
-        raider.role === 'TANK', spec.statut, spec.gainDps) : null;
+        spec.statut, spec.gainDps) : null;
       if (score !== null) {
         item.impactScores.push({ raiderKey: raider.raiderKey, score: score });
       }
@@ -304,8 +304,18 @@ function buildSnapshot_(data) {
     tierId: tierId,
     raidId: String(data.raidId),
     raiders: raidersResult.raiders,
-    items: addImpactScores_(itemsResult.items, raidersResult.raiders)
+    items: addImpactScores_(withLootTreatments_(itemsResult.items), raidersResult.raiders)
   };
+}
+
+// The addon awards an item with its snapshot Statut: a tier token marked BIS goes out as CLASS_BOUND (lootTreatment_).
+function withLootTreatments_(items) {
+  items.forEach(function (item) {
+    item.specs.forEach(function (spec) {
+      spec.statut = lootTreatment_(item.itemID, spec.statut);
+    });
+  });
+  return items;
 }
 
 // Builds one batch of requests that opens a raid and applies warning-only protections.

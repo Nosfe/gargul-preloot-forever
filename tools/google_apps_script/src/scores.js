@@ -10,9 +10,9 @@ function bisRatio_(tierPresence, tierMax, bisLoots) {
 }
 
 // Impact score: (tier presence / raids of the tier) × parse × item gain in DPS / (Impact loots + 1).
-// Only for an IMPACT Statut, never for tanks (null); an empty gain counts as 0.
-function impactScore_(tierPresence, tierMax, parse, impactLoots, isTank, statut, gainDps) {
-  if (isTank || statut !== 'IMPACT') {
+// Only for an IMPACT Statut (else null), tanks included like every role (owner, 2026-12-23); an empty gain counts as 0.
+function impactScore_(tierPresence, tierMax, parse, impactLoots, statut, gainDps) {
+  if (statut !== 'IMPACT') {
     return null;
   }
 

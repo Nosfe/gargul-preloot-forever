@@ -318,7 +318,7 @@ function Snapshot.itemSpec(itemID, classSpec)
     return bySpec and bySpec[classSpec] or nil
 end
 
---- The workbook's full Impact score for an item and raider, or nil (no IMPACT Statut for the spec, tank, unknown).
+--- The workbook's full Impact score for an item and raider, or nil (no IMPACT Statut for the spec, unknown).
 function Snapshot.impactScore(itemID, raiderKey)
     local byRaider = impactByItem[tonumber(itemID)]
     return byRaider and byRaider[raiderKey] or nil

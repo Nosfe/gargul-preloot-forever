@@ -84,25 +84,29 @@ function importForeverBis_() {
   PropertiesService.getDocumentProperties().setProperty(BIS_TOKENS_PROPERTY, JSON.stringify(lists.bisTokens));
   PropertiesService.getDocumentProperties().setProperty(BIS_OFF_HANDS_PROPERTY, JSON.stringify(lists.bisOffHands));
   PropertiesService.getDocumentProperties().setProperty(BIS_SOURCES_PROPERTY, JSON.stringify(lists.bisSources));
+  PropertiesService.getDocumentProperties().setProperty(RAID_LOOT_ORIGINS_PROPERTY, JSON.stringify(lists.origins));
   return summary;
 }
 
-// Set tokens of the T1 raids, read from the raid loot tables (raidloot.js): [{ id, name, source, slot, classes }].
-function fetchBisImportTokens_() {
+// The raid loot tables (raidloot.js): set tokens of the T1 raids [{ id, name, source, slot, classes }], and the boss of every drop.
+function fetchBisImportRaidTables_() {
   var tokens = [];
+  var pages = [];
   RAID_LOOT_RAIDS.forEach(function (raid) {
     var response = UrlFetchApp.fetch(RAID_LOOT_URL.replace('{slug}', raid.slug), { muteHttpExceptions: true });
     if (response.getResponseCode() !== 200) {
       throw new Error('wowtbc.gg ne répond pas pour ' + raid.label + ' (HTTP ' + response.getResponseCode() + ').');
     }
-    raidLootPageContext_(response.getContentText(), raid.label).gearData.forEach(function (info) {
+    var context = raidLootPageContext_(response.getContentText(), raid.label);
+    pages.push({ label: raid.label, context: context });
+    context.gearData.forEach(function (info) {
       var classes = (info.other_stats || {}).classes;
       if (info.slot === 'token' && Array.isArray(classes)) {
         tokens.push({ id: info.id, name: normalizeCellString_(info.name).trim(), source: info.source, slot: raidLootSlot_(info), classes: classes });
       }
     });
   });
-  return tokens;
+  return { tokens: tokens, origins: raidLootOrigins_(pages) };
 }
 
 // The token that drops instead of this set piece: same boss, same slot, a class in common (owner, 2026-12-21); else null.
@@ -125,7 +129,7 @@ function fetchForeverBisLists_() {
   var bisTokens = Object.create(null);
   var bisOffHands = Object.create(null);
   var bisSources = Object.create(null);
-  var tokens = null;
+  var raidTables = null;
   Object.keys(BIS_IMPORT_SPECS).forEach(function (slug) {
     var response = UrlFetchApp.fetch(BIS_IMPORT_URL.replace('{slug}', slug), { muteHttpExceptions: true });
     if (response.getResponseCode() !== 200) {
@@ -142,7 +146,8 @@ function fetchForeverBisLists_() {
       throw new Error('la page wowtbc.gg ' + slug + ' a changé de format, rien n\'a été importé.');
     }
     // The raid loot tables, for the tokens, once the first spec page is known to be readable.
-    tokens = tokens || fetchBisImportTokens_();
+    raidTables = raidTables || fetchBisImportRaidTables_();
+    var tokens = raidTables.tokens;
     var gear = Object.create(null);
     context.gearData.forEach(function (entry) { gear[entry.id] = entry; });
     var statutById = Object.create(null);
@@ -208,7 +213,7 @@ function fetchForeverBisLists_() {
     });
     specs[BIS_IMPORT_SPECS[slug]] = order.map(function (id) { return { id: id, statut: statutById[id] }; });
   });
-  return { items: items, specs: specs, bisTokens: bisTokens, bisOffHands: bisOffHands, bisSources: bisSources };
+  return { items: items, specs: specs, bisTokens: bisTokens, bisOffHands: bisOffHands, bisSources: bisSources, origins: raidTables ? raidTables.origins : {} };
 }
 
 // How an item outside the T1 raids is obtained, in French, from wowtbc.gg source_type and source.
@@ -374,5 +379,6 @@ function clearAllItems_() {
   PropertiesService.getDocumentProperties().deleteProperty(BIS_TOKENS_PROPERTY);
   PropertiesService.getDocumentProperties().deleteProperty(BIS_OFF_HANDS_PROPERTY);
   PropertiesService.getDocumentProperties().deleteProperty(BIS_SOURCES_PROPERTY);
+  PropertiesService.getDocumentProperties().deleteProperty(RAID_LOOT_ORIGINS_PROPERTY);
   return 'Objets vidés : ' + count + ' objet(s) effacé(s) des onglets Objets.';
 }

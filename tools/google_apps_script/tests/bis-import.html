@@ -41,7 +41,7 @@
           var gearData = raid.slug === 'onyxia-s-lair'
             ? [token(701, 'Corrupted Helm of the Warden', ['Hunter', 'Mage', 'Druid']), token(703, 'Corrupted Helm of the Harbinger', ['Warrior', 'Shaman', 'Warlock'])]
             : [];
-          return { statusCode: 200, body: { result: { pageContext: { loot: [{ bosses: [] }], gearData: gearData } } } };
+          return { statusCode: 200, body: { result: { pageContext: { loot: [{ bosses: raid.slug === 'onyxia-s-lair' ? [{ name: 'Onyxia', items: [701, 703] }] : [] }], gearData: gearData } } } };
         });
       };
       // wowtbc.gg asks for the first spec page, then the three raid tables, then the other spec pages.
@@ -152,6 +152,8 @@
           'the off-hand weapons are kept per spec for the portal');
         equal(fetched.bisSources[203] + '|' + fetched.bisSources[205] + '|' + fetched.bisSources[612], 'Honneur (PvP)|undefined|undefined',
           'the source is kept for items outside the T1 raids only');
+        equal(JSON.stringify(fetched.origins), JSON.stringify({ 'Hyjal Summit': {}, 'Barrow Deeps': {}, 'Onyxia\'s Lair': { Onyxia: [701, 703] } }),
+          'the boss of every T1 drop is kept for the portal');
         equal([
           bisImportSourceLabel_({ source_type: 'Crafted', source: 'Blacksmithing' }),
           bisImportSourceLabel_({ source_type: 'Reputation', source: 'The Watchers - Exalted' }),

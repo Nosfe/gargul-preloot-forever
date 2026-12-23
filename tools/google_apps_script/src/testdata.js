@@ -395,12 +395,12 @@ function buildTestItemRequests_(spreadsheet, addedByTab) {
   return requests;
 }
 
-// BIS for the specs whose list has the item, one in three of them IMPACT instead (never for tanks); '' otherwise.
+// BIS for the specs whose list has the item, one in three of them IMPACT instead (tanks included); '' otherwise.
 function testStatut_(item, spec) {
   if (item.specs.indexOf(TEST_SPEC_ALIASES[spec.label] || spec.label) === -1) {
     return '';
   }
-  return spec.role !== 'Tank' && (TEST_ITEMS.indexOf(item) + SPEC_COLUMNS.indexOf(spec)) % 3 === 0 ? 'IMPACT' : 'BIS';
+  return (TEST_ITEMS.indexOf(item) + SPEC_COLUMNS.indexOf(spec)) % 3 === 0 ? 'IMPACT' : 'BIS';
 }
 
 // Raids rows: Raid (ID), Instance, Date du raid, then the active tier.

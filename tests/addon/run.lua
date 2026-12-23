@@ -571,14 +571,14 @@ do
         { classSpec = "Prêtre Sacré", statut = "IMPACT", gainDps = 20 },
         { classSpec = "Druide Combat farouche (ours)", statut = "IMPACT", gainDps = 50 },
         { classSpec = "Mage Givre", statut = "IMPACT" },
-    }, impactScores = { { raiderKey = "Beryl", score = (6 / 8) * 88 * 20 / 2 }, { raiderKey = "Alya", score = 0 } } }
+    }, impactScores = { { raiderKey = "Beryl", score = (6 / 8) * 88 * 20 / 2 }, { raiderKey = "Cairn", score = (8 / 8) * 95 * 50 / 1 }, { raiderKey = "Alya", score = 0 } } }
     sample.items[#sample.items + 1] = { itemID = 666, specs = { { classSpec = "Mage Givre", statut = "BIS", gainDps = 40 } }, impactScores = {} }
     check(GP.Import.apply(GL.JSON:encode(sample), GL), "snapshot with extra items imported")
 
     equal(GP.Columns.impactCellText("Alya", 888), "8.333", "IMPACT item: the workbook's score for the roller")
     equal(GP.Columns.impactCellText("Alya [2]", 888), GP.Columns.impactCellText("Alya", 888), "re-roll suffix stripped")
     equal(GP.Columns.impactCellText("Beryl", 555), "660.000", "healer Impact (6/8) × 88 × 20 DPS / 2")
-    equal(GP.Columns.impactCellText("Cairn", 555), "", "tank: empty even on IMPACT")
+    equal(GP.Columns.impactCellText("Cairn", 555), "4750.000", "tank Impact like every role (8/8) × 95 × 50 DPS / 1")
     equal(GP.Columns.impactCellText("Alya", 555), "0.000", "null gain counts as 0")
     equal(GP.Columns.impactCellText("Alya", 666), "", "BIS statut: empty")
     equal(GP.Columns.impactCellText("Beryl", 888), "", "no entry for the spec: empty")
@@ -702,7 +702,7 @@ do
     local withExtra = GL.JSON:decode(sampleJson)
     withExtra.items[#withExtra.items + 1] = { itemID = 555, specs = {
         { classSpec = "Druide Combat farouche (ours)", statut = "IMPACT", gainDps = 50 },
-    }, impactScores = {} }
+    }, impactScores = { { raiderKey = "Cairn", score = (8 / 8) * 95 * 50 / 1 } } }
     check(GP.Import.apply(GL.JSON:encode(withExtra), GL), "sample imported for live recompute")
     GP.Awards.clear()
     local function cell(name, column)
@@ -798,10 +798,12 @@ do
     click("ALT")
     equal(#sent, before, "ALT after the hidden-frame close sends nothing")
 
-    -- 8. IMPACT not computable: tank with an IMPACT Statut on item 555
+    -- 8. Tank with an IMPACT Statut on item 555: its score is announced like any role
     award("a8", 555, "Cairn")
     click("IMPACT")
-    equal(#sent, before, "tank IMPACT sends nothing")
+    equal(#sent, before + 1, "tank IMPACT sends its score")
+    equal(sent[#sent] and sent[#sent].message, "Cairn : score Impact 4750.000 pour [555]", "tank IMPACT chat line")
+    before = #sent
 
     -- 9. Bulk clear in Gargul: awards missing from its history drop out
     award("b1", 777, "Alya")

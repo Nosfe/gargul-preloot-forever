@@ -43,7 +43,7 @@ function buildTreatmentLookup_(spreadsheet) {
 		var classSpec = classSpecByName[normalizeCellString_(winner).trim()];
 		var statut = classSpec && statutByKey[itemID + '|' + classSpec];
 		if (statut) {
-			return statut;
+			return lootTreatment_(itemID, statut);
 		}
 		var kept = normalizeCellString_(given).trim();
 		return kept === 'CLASS_BOUND' ? kept : 'ALT';
@@ -96,30 +96,111 @@ function onEdit(e) {
 	}
 }
 
-// Owner menu, run by hand only: lists the Awards rows whose Traitement differs from the Objets tabs, then writes them on OK.
-// Awards does not keep the off-spec flag: an OS loot kept as ALT shows up in the list, so the owner checks it first.
+// Owner menu, run by hand only: lists the Awards rows whose Traitement differs from the Objets tabs, and the owner picks the
+// right one for each loot (Objets value by default, Awards value to keep it, or another); nothing is written before Appliquer.
+// Awards does not keep the off-spec flag: an OS loot kept as ALT shows up in the list, so the owner keeps it as is.
 function refreshAwardTreatments() {
 	var ui = SpreadsheetApp.getUi();
 	try {
-		var spreadsheet = SpreadsheetApp.getActive();
-		var changes = listAwardTreatmentChanges_(spreadsheet);
+		var changes = listAwardTreatmentChanges_(SpreadsheetApp.getActive());
 		if (!changes.length) {
 			ui.alert('Traitements des Awards', 'Tous les traitements correspondent déjà aux onglets Objets.', ui.ButtonSet.OK);
 			return;
 		}
-		var answer = ui.alert('Traitements des Awards', describeAwardTreatmentChanges_(changes), ui.ButtonSet.OK_CANCEL);
-		if (answer !== ui.Button.OK) {
-			return;
-		}
-		applyAwardTreatmentChanges_(spreadsheet, changes);
-		ui.alert('Traitements des Awards', changes.length + ' traitement(s) mis à jour d\'après les onglets Objets.', ui.ButtonSet.OK);
+		var html = HtmlService.createHtmlOutput(buildAwardTreatmentDialogHtml_(changes))
+			.setWidth(860).setHeight(Math.min(620, 230 + changes.length * 34));
+		ui.showModalDialog(html, 'Traitements des Awards');
 	} catch (error) {
 		ui.alert('Mise à jour des traitements impossible :\n' + error.message);
 	}
 }
 
+// The choice dialog: one line per differing loot, a list of the four Traitements set to the Objets value.
+function buildAwardTreatmentDialogHtml_(changes) {
+	var esc = snapshotEscapeHtml_;
+	var lines = changes.map(function (change, index) {
+		var options = AWARD_TREATMENTS.map(function (treatment) {
+			var notes = [];
+			if (treatment === change.from) { notes.push('Awards'); }
+			if (treatment === change.to) { notes.push('Objets'); }
+			return '<option value="' + treatment + '"' + (treatment === change.to ? ' selected' : '') + '>' + treatment +
+				(notes.length ? ' (' + notes.join(', ') + ')' : '') + '</option>';
+		}).join('');
+		return '<tr><td>' + esc(change.winner) + '</td><td>' + esc(change.itemName) + '</td>' +
+			'<td>' + esc(change.from || '(vide)') + '</td><td>' + esc(change.to) + '</td>' +
+			'<td><select data-index="' + index + '">' + options + '</select></td></tr>';
+	}).join('');
+	return '<style>table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:4px 8px;text-align:left}' +
+		'tbody tr{border-bottom:1px solid #ddd}th{background:#1683b8;color:#fff}select{font-size:13px}</style>' +
+		'<div style="font-family:Verdana,Arial,sans-serif;font-size:13px;padding:8px">' +
+			'<p style="margin:0 0 8px 0">' + changes.length + ' loot(s) dont le traitement Awards diffère de l\'onglet Objets. ' +
+				'Choisissez le bon traitement pour chacun (par défaut : celui des Objets). Un loot pris en OS se garde tel quel.</p>' +
+			'<div style="margin-bottom:8px;display:flex;gap:8px">' +
+				'<button onclick="setAll(\'to\')">Tout selon Objets</button>' +
+				'<button onclick="setAll(\'from\')">Tout garder Awards</button>' +
+			'</div>' +
+			'<table>' +
+				'<thead><tr><th>Gagnant</th><th>Objet</th>' +
+					'<th>Awards</th><th>Objets</th><th>Traitement retenu</th></tr></thead>' +
+				'<tbody>' + lines + '</tbody>' +
+			'</table>' +
+			'<div style="margin-top:12px;display:flex;gap:8px;align-items:center">' +
+				'<button id="go" onclick="apply()">Appliquer</button>' +
+				'<button onclick="google.script.host.close()">Annuler</button>' +
+				'<span id="status"></span>' +
+			'</div>' +
+			'<script>' +
+				'var changes=' + JSON.stringify(changes).replace(/</g, '\\u003c') + ';' +
+				'var selects=Array.prototype.slice.call(document.querySelectorAll("select"));' +
+				'function setAll(side){selects.forEach(function(s){var v=changes[Number(s.dataset.index)][side];' +
+					'if(v){s.value=v;}});}' +
+				'function apply(){' +
+					'var choices=selects.map(function(s){var c=changes[Number(s.dataset.index)];' +
+						'return {row:c.row,column:c.column,winner:c.winner,itemID:c.itemID,from:c.from,to:s.value};});' +
+					'document.getElementById("go").disabled=true;document.getElementById("status").textContent="En cours...";' +
+					'google.script.run.withSuccessHandler(function(text){alert(text);google.script.host.close();})' +
+						'.withFailureHandler(function(e){document.getElementById("go").disabled=false;' +
+						'document.getElementById("status").textContent="Erreur : "+(e&&e.message?e.message:e);})' +
+						'.applyAwardTreatmentChoices(choices);' +
+				'}' +
+			'</script>' +
+		'</div>';
+}
+
+// Called by the dialog: writes each chosen Traitement that differs from the Awards cell, only if that row still holds the
+// same winner, item and Traitement as when the dialog was opened (else it is skipped). Returns the summary text.
+function applyAwardTreatmentChoices(choices) {
+	return applyAwardTreatmentChoices_(SpreadsheetApp.getActive(), choices);
+}
+
+function applyAwardTreatmentChoices_(spreadsheet, choices) {
+	var current = Object.create(null);
+	listAwardTreatmentChanges_(spreadsheet).forEach(function (change) {
+		current[change.row + '|' + change.column] = change;
+	});
+	var written = [];
+	var kept = 0;
+	var skipped = 0;
+	(choices || []).forEach(function (choice) {
+		var change = choice && current[choice.row + '|' + choice.column];
+		if (!change || change.winner !== choice.winner || change.itemID !== choice.itemID || change.from !== choice.from ||
+			AWARD_TREATMENTS.indexOf(choice.to) === -1) {
+			skipped += 1;
+			return;
+		}
+		if (choice.to === change.from) {
+			kept += 1;
+			return;
+		}
+		written.push({ row: change.row, column: change.column, to: choice.to });
+	});
+	applyAwardTreatmentChanges_(spreadsheet, written);
+	return written.length + ' traitement(s) mis à jour, ' + kept + ' gardé(s) comme dans Awards' +
+		(skipped ? ', ' + skipped + ' ignoré(s) car la ligne Awards a changé entre-temps' : '') + '.';
+}
+
 // Every Awards row whose Traitement is not the one the Objets tabs give, in block then row order:
-// [{ row, column (1-based), winner, itemName, from, to }]. Reads only.
+// [{ row, column (1-based), winner, itemID, itemName, from, to }]. Reads only.
 function listAwardTreatmentChanges_(spreadsheet) {
 	var sheet = spreadsheet.getSheetByName(GRID_TABS.awards.name);
 	if (!sheet) {
@@ -144,25 +225,13 @@ function listAwardTreatmentChanges_(spreadsheet) {
 			var to = treatmentFor(winner, itemID, 0, from);
 			if (from !== to) {
 				changes.push({
-					row: rowIndex + 1, column: start + AWARDS_TREATMENT_OFFSET + 1, winner: winner,
+					row: rowIndex + 1, column: start + AWARDS_TREATMENT_OFFSET + 1, winner: winner, itemID: itemID,
 					itemName: normalizeCellString_(row[start + AWARDS_ITEM_ID_OFFSET - 1]).trim() || String(itemID), from: from, to: to
 				});
 			}
 		}
 	}
 	return changes;
-}
-
-// The confirmation text: one line per change, at most 40, then how many more.
-function describeAwardTreatmentChanges_(changes) {
-	var shown = changes.slice(0, 40).map(function (change) {
-		return change.winner + ' — ' + change.itemName + ' : ' + (change.from || '(vide)') + ' → ' + change.to;
-	});
-	if (changes.length > shown.length) {
-		shown.push('… et ' + (changes.length - shown.length) + ' autre(s).');
-	}
-	return changes.length + ' traitement(s) à mettre à jour d\'après les onglets Objets :\n\n' + shown.join('\n') +
-		'\n\nUn loot pris en OS est noté ALT : s\'il apparaît ici, annulez et corrigez-le à la main.\nAppliquer ?';
 }
 
 function applyAwardTreatmentChanges_(spreadsheet, changes) {

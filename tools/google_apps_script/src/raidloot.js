@@ -13,6 +13,18 @@ var RAID_LOOT_RAIDS = [
 var RAID_LOOT_STATUT = 'ALT';
 // Statut written for set tokens (owner, 2026-12-11).
 var RAID_LOOT_TOKEN_STATUT = 'CLASS_BOUND';
+// Forever T1 set tokens (the portal's TOKEN_PIECES_BY_VERSION.forever). Set BIS by hand in Objets, a token shows as BiS on the
+// portal but is looted as CLASS_BOUND, so it never counts in the BiS ratio (owner, 2026-12-23).
+var TIER_TOKEN_IDS = [279024, 279025, 279026, 279028, 279029, 279030, 279031, 279032, 279033, 279034, 279035, 279036, 279037,
+  279038, 279039, 279040, 279041, 279042];
+
+// The loot treatment for an Objets Statut: a tier token marked BIS is looted CLASS_BOUND.
+function lootTreatment_(itemID, statut) {
+  return statut === 'BIS' && TIER_TOKEN_IDS.indexOf(Number(itemID)) !== -1 ? RAID_LOOT_TOKEN_STATUT : statut;
+}
+// Document property: { raid: { boss: [item ID, ...] } } of every drop of the T1 raids, written by both imports (they read the
+// same loot tables). Only the portal reads it, for the Raid and Boss columns and filters of Objets.
+var RAID_LOOT_ORIGINS_PROPERTY = 'itemOrigins';
 
 // wowtbc.gg class names (tokens and class-restricted items) → Classe.
 var RAID_LOOT_CLASS_NAMES = {
@@ -169,6 +181,7 @@ function importRaidLoot_() {
       (lists.skipped.length ? '\n\nSans spé (ni stat ni texte reconnu), à attribuer à la main : ' + lists.skipped.join(', ') + '.' : '');
     return built.requests;
   });
+  PropertiesService.getDocumentProperties().setProperty(RAID_LOOT_ORIGINS_PROPERTY, JSON.stringify(lists.origins));
   return summary;
 }
 
@@ -249,7 +262,29 @@ function classifyRaidLoot_(pages) {
   unknown = unknown.filter(function (entry, index) {
     return !seen[entry.id] && unknown.map(function (other) { return other.id; }).indexOf(entry.id) === index;
   });
-  return { items: items, specs: specs, skipped: skipped, entries: entries, unknown: unknown };
+  return { items: items, specs: specs, skipped: skipped, entries: entries, unknown: unknown, origins: raidLootOrigins_(pages) };
+}
+
+// Pure: { raid: { boss: [item ID, ...] } } of checked pages [{ label, context }]; an item several bosses drop is under each.
+function raidLootOrigins_(pages) {
+  var origins = {};
+  pages.forEach(function (page) {
+    var loot = Array.isArray(page.context.loot) ? page.context.loot[0] : page.context.loot;
+    var bosses = origins[page.label] = origins[page.label] || {};
+    (Array.isArray(loot && loot.bosses) ? loot.bosses : []).forEach(function (boss) {
+      var name = normalizeCellString_(boss && boss.name).trim();
+      (Array.isArray(boss && boss.items) ? boss.items : []).forEach(function (id) {
+        if (typeof id !== 'number' || !name) {
+          return;
+        }
+        var ids = bosses[name] = bosses[name] || [];
+        if (ids.indexOf(id) === -1) {
+          ids.push(id);
+        }
+      });
+    });
+  });
+  return origins;
 }
 
 // Emplacement of a wowtbc.gg item, or null (books, quest items).

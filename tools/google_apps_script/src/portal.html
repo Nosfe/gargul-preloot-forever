@@ -99,12 +99,25 @@
     return node;
   }
   function raiderByName(name) { return DATA.raiders.filter(function (r) { return r.name === name; })[0]; }
-  function raiderOptions(firstLabel) {
+  // byGroup: one section per Roster raid group (Raid 1, Raid 2..., then Sans groupe), names in the same alphabetical order inside.
+  function raiderOptions(firstLabel, byGroup) {
     var names = DATA.raiders.map(function (r) { return r.name; }).sort(function (a, b) { return a.localeCompare(b, 'fr', { sensitivity: 'base' }); });
-    return [{ value: '', text: firstLabel }].concat(names.map(function (name) { return { value: name, text: name, color: classColor[raiderByName(name).className] || '' }; }));
+    var groupOf = function (name) { return raiderByName(name).group || ''; };
+    if (byGroup) {
+      var groups = names.map(groupOf).filter(function (group, index, all) { return all.indexOf(group) === index; }).sort(function (a, b) {
+        return (a === '') - (b === '') || a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' });
+      });
+      names = [].concat.apply([], groups.map(function (group) { return names.filter(function (name) { return groupOf(name) === group; }); }));
+    }
+    return [{ value: '', text: firstLabel }].concat(names.map(function (name) {
+      var option = { value: name, text: name, color: classColor[raiderByName(name).className] || '' };
+      if (byGroup) { option.group = groupOf(name) || 'Sans groupe'; }
+      return option;
+    }));
   }
   function fold(text) { return String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
-  // Typeable dropdown: typing filters the entries, the full list still scrolls. options: [{ value, text, color }].
+  // Typeable dropdown: typing filters the entries, the full list still scrolls. options: [{ value, text, color, group }];
+  // a group, when given, heads its entries with a title line that cannot be picked.
   // Filter choices kept in this browser, so a returning raider finds them as left (first visit: Tous).
   function savedFilter(key) { return localStorage.getItem('parsimonie-filter-' + key) || ''; }
   function saveFilter(key, value) { localStorage.setItem('parsimonie-filter-' + key, value || ''); }
@@ -114,6 +127,7 @@
     var box = el('div', { class: 'combo' }, [input, list]);
     var current = (key && options.filter(function (option) { return option.value === savedFilter(key); })[0]) || options[0];
     var shown = [];
+    var rows = [];
     var active = -1;
     function label(option) { return option.value === '' ? '' : option.text; }
     function place() {
@@ -123,16 +137,25 @@
       list.style.minWidth = rect.width + 'px';
     }
     function highlight() {
-      Array.prototype.forEach.call(list.children, function (li, index) { li.classList.toggle('hl', index === active); });
-      if (list.children[active]) { list.children[active].scrollIntoView({ block: 'nearest' }); }
+      rows.forEach(function (li, index) { li.classList.toggle('hl', index === active); });
+      if (rows[active]) { rows[active].scrollIntoView({ block: 'nearest' }); }
     }
     function render(query) {
       var folded = fold(query.trim());
       list.innerHTML = '';
       shown = options.filter(function (option) { return !folded || fold(option.text).indexOf(folded) !== -1; });
       active = folded ? (shown.length ? 0 : -1) : shown.indexOf(current);
+      rows = [];
+      var lastGroup = null;
       shown.forEach(function (option) {
+        if (option.group !== undefined && option.group !== lastGroup) {
+          var title = el('li', { class: 'group', text: option.group });
+          title.onmousedown = function (event) { event.preventDefault(); };
+          list.appendChild(title);
+          lastGroup = option.group;
+        }
         var li = el('li', { text: option.text });
+        rows.push(li);
         if (option.color) { li.style.color = option.color; }
         li.onmousedown = function (event) { event.preventDefault(); pick(option); };
         list.appendChild(li);
@@ -255,6 +278,34 @@
   }
   function card(title, content) { return el('div', { class: 'card' }, [title ? el('h2', { text: title }) : null].concat(content)); }
   // Card whose filters sit on the title line, right-aligned (the norm for every tab).
+  // The first count columns stay in place while the table scrolls sideways. Their offsets are measured once the table is laid out
+  // (shown, unfolded, resized), since the widths follow the content.
+  function freezeColumns(grid, count) {
+    grid.classList.add('freeze');
+    var measured = '';
+    var apply = function () {
+      var heads = grid.tHead.rows[0].cells;
+      if (!heads[0] || !heads[0].offsetWidth) { return; }
+      var lefts = [];
+      for (var index = 0; index < count && index < heads.length; index += 1) { lefts.push(heads[index].offsetLeft - heads[0].offsetLeft); }
+      if (lefts.join() === measured) { return; }
+      measured = lefts.join();
+      Array.prototype.forEach.call(grid.rows, function (tr) {
+        lefts.forEach(function (left, index) {
+          var cell = tr.cells[index];
+          if (!cell) { return; }
+          cell.classList.add('frozen');
+          cell.classList.toggle('frozen-edge', index === lefts.length - 1);
+          cell.classList.toggle('frozen-first', index === 0);
+          cell.style.left = left + 'px';
+        });
+      });
+    };
+    if (window.ResizeObserver) { new ResizeObserver(apply).observe(grid); }
+    // Also on any scroll around it, in case the table was laid out without a resize notice.
+    window.addEventListener('scroll', function (event) { if (event.target.contains && event.target.contains(grid)) { apply(); } }, true);
+    return grid;
+  }
   function filterCard(title, filters, content) {
     return el('div', { class: 'card' }, [el('div', { class: 'card-head' }, [el('h2', { text: title }), el('div', { class: 'filters' }, filters)])].concat(content));
   }
@@ -297,7 +348,7 @@
   function renderPerso() {
     var section = document.getElementById('perso');
     var saved = localStorage.getItem('preloot-raider') || '';
-    var select = combo(raiderOptions('Choisis ton personnage'), function () { localStorage.setItem('preloot-raider', select.value); fill(); });
+    var select = combo(raiderOptions('Choisis ton personnage', true), function () { localStorage.setItem('preloot-raider', select.value); fill(); });
     select.value = raiderByName(saved) ? saved : '';
     var body = el('div');
     var armory = el('a', { class: 'toggle', target: '_blank', rel: 'noopener', title: 'Voir sur l\'Armory Blizzard', text: 'Voir la fiche Armory' });
@@ -599,7 +650,8 @@
       var rows = [
         ['Présence', raider.tierPresence + ' / ' + max],
         ['Parse', String(parse)],
-        ['Gain', gain.toFixed(1) + ' DPS (' + (SPEC_SHORT[raider.spec] || raider.spec) + ')'],
+        // A healer's gain is healing: HPS instead of DPS.
+        ['Gain', gain.toFixed(1) + (raider.role === 'HEALER' ? ' HPS (' : ' DPS (') + (SPEC_SHORT[raider.spec] || raider.spec) + ')'],
         ['Loots Impact', String(raider.impactLootCount)]
       ];
       var title = el('div', { class: 't', text: entry.name + ' — ' + wholeScore(entry.score) });
@@ -717,7 +769,7 @@
       return raid ? (raid.instance || 'Raid ' + raidId) + ' du ' + frDate(raid.date) : (raidId ? 'Raid ' + raidId : 'Raid inconnu');
     }
     var raidSelect = combo([{ value: '', text: 'Tous les raids' }].concat(DATA.raids.map(function (raid) { return { value: raid.raidId, text: raidTitle(raid.raidId) }; })), function () { fill(); }, 'loots-raid');
-    var select = combo(raiderOptions('Tous les raiders'), function () { fill(); }, 'loots-raider');
+    var select = combo(raiderOptions('Tous les raiders', true), function () { fill(); }, 'loots-raider');
     var holder = el('div');
     section.appendChild(el('div', { class: 'card' }, [
       el('div', { class: 'card-head' }, [el('div', { class: 'title-group' }, [el('h2', { text: 'Loots du palier' }), view]), el('div', { class: 'filters' }, [raidSelect, select])]),
@@ -809,6 +861,9 @@
     var statutCell = function (item, spec) {
       var cell = treatmentCell(statutShown(item, spec));
       if (isBisToken(item, spec)) { cell.title = 'Pièce de set BiS : le jeton reste CLASS_BOUND'; }
+      if (spec.statut === 'BIS' && (TOKEN_PIECES_BY_VERSION[DATA.wowhead] || {})[item.itemId]) {
+        cell.title = 'Pièce de set BiS : le jeton est looté en CLASS_BOUND, hors ratio BiS';
+      }
       return cell;
     };
     var shown = function (item, spec) {
@@ -819,12 +874,69 @@
     var itemOptions = DATA.items.filter(function (item) { return item.specs.length; }).map(function (item) {
       return { value: String(item.itemId), text: item.name || ('#' + item.itemId), item: item };
     }).sort(function (a, b) { return a.text.localeCompare(b.text, 'fr', { sensitivity: 'base' }); });
+    // Raid and boss of each item, from the T1 loot tables saved by the imports: item ID → [{ raid, boss }].
+    var origins = DATA.itemOrigins || {};
+    var originsById = {};
+    var byName = function (a, b) { return a.localeCompare(b, 'fr', { sensitivity: 'base' }); };
+    var raidNames = Object.keys(origins).sort(byName);
+    raidNames.forEach(function (raid) {
+      Object.keys(origins[raid]).forEach(function (boss) {
+        origins[raid][boss].forEach(function (id) { (originsById[id] = originsById[id] || []).push({ raid: raid, boss: boss }); });
+      });
+    });
+    var raidFilter = savedFilter('objets-raid');
+    var bossFilter = savedFilter('objets-boss');
+    var fromOrigin = function (item) {
+      if (!raidFilter && !bossFilter) { return true; }
+      return (originsById[item.itemId] || []).some(function (origin) {
+        return bossFilter ? origin.raid + '|' + origin.boss === bossFilter : origin.raid === raidFilter;
+      });
+    };
+    var originCells = function (item) {
+      var list = originsById[item.itemId] || [];
+      var distinct = function (values) { return values.filter(function (value, index) { return values.indexOf(value) === index; }).join(', '); };
+      return [el('td', { text: distinct(list.map(function (origin) { return origin.raid; })) }),
+        el('td', { text: distinct(list.map(function (origin) { return origin.boss; })) })];
+    };
+    var raidSelect = combo([{ value: '', text: 'Tous les raids' }].concat(raidNames.map(function (raid) { return { value: raid, text: raid }; })), function () {
+      raidFilter = raidSelect.value;
+      bossFilter = '';
+      filterBosses();
+      bossSelect.value = '';
+      itemSelect.value = '';
+      filterItems();
+      showFilters();
+      fill();
+    }, 'objets-raid');
+    // Bosses under their raid, A to Z inside each (raids A to Z too), like the raiders under Raid 1 and Raid 2.
+    var bossOptions = [].concat.apply([], raidNames.map(function (raid) {
+      return Object.keys(origins[raid]).sort(byName).map(function (boss) { return { value: raid + '|' + boss, text: boss, group: raid, raid: raid }; });
+    }));
+    var bossChoices = [{ value: '', text: 'Tous les boss' }];
+    function filterBosses() {
+      bossChoices.splice.apply(bossChoices, [1, bossChoices.length - 1].concat(bossOptions.filter(function (option) {
+        return !raidFilter || option.raid === raidFilter;
+      })));
+    }
+    raidFilter = raidSelect.value;
+    filterBosses();
+    // A boss picks its raid too.
+    var bossSelect = combo(bossChoices, function () {
+      bossFilter = bossSelect.value;
+      var boss = bossOptions.filter(function (option) { return option.value === bossFilter; })[0];
+      if (boss) { raidFilter = boss.raid; raidSelect.value = boss.raid; filterBosses(); }
+      itemSelect.value = '';
+      filterItems();
+      showFilters();
+      fill();
+    }, 'objets-boss');
+    bossFilter = bossSelect.value;
     var itemChoices = [{ value: '', text: 'Tous les objets' }];
     function filterItems() {
       var role = DATA.roles.filter(function (r) { return r.role === roleFilter; })[0];
       var labels = specFilter ? [specFilter] : role ? role.specs : null;
       itemChoices.splice.apply(itemChoices, [1, itemChoices.length - 1].concat(itemOptions.filter(function (option) {
-        return option.item.specs.some(function (spec) { return (!labels || labels.indexOf(spec.classSpec) !== -1) && shown(option.item, spec); });
+        return fromOrigin(option.item) && option.item.specs.some(function (spec) { return (!labels || labels.indexOf(spec.classSpec) !== -1) && shown(option.item, spec); });
       })));
     }
     filterItems();
@@ -850,7 +962,9 @@
       fill();
     };
     var topCheck = el('label', { class: 'check' }, [topBox, el('span', { text: 'Ne voir que les BIS/Impact' })]);
-    section.appendChild(filterCard('Objets du palier', [select, specSelect, itemSelect, topCheck], [holder]));
+    section.appendChild(filterCard('Objets du palier', [el('div', { class: 'filter-rows' }, [
+      el('div', { class: 'filter-row' }, [select, specSelect]),
+      el('div', { class: 'filter-row' }, [raidSelect, bossSelect, itemSelect, topCheck])])], [holder]));
     filterItems();
     roleFilter = select.value;
     specFilter = specSelect.value;
@@ -876,7 +990,7 @@
             statutCell(item, spec), gainCell]));
         });
       });
-      holder.appendChild(foldable(card('Objet', [table(['Objet', 'Emplacement'], [el('tr', {}, [itemCell(item.itemId, item.name), el('td', { text: item.slot })])])]), 'objets-item'));
+      holder.appendChild(foldable(card('Objet', [table(['Objet', 'Emplacement', 'Raid', 'Boss'], [el('tr', {}, [itemCell(item.itemId, item.name), el('td', { text: item.slot })].concat(originCells(item)))])]), 'objets-item'));
       if (!rows.length) { holder.appendChild(el('p', { class: 'muted', text: 'BIS ou IMPACT pour aucune spé.' })); return; }
       holder.appendChild(foldable(card(rows.length + (rows.length > 1 ? ' spés' : ' spé'), [detailTable(table(['Spé', 'Rôle', 'Statut', 'Gain (DPS)'], rows), ['fit', '', '', 'r'])]), 'objets-item-specs'));
     }
@@ -897,7 +1011,7 @@
     }
     // One spec: every item it has a Statut for, in BiS List slot order.
     function fillSpec(label) {
-      var items = DATA.items.filter(function (item) { return item.specs.some(function (s) { return s.classSpec === label && shown(item, s); }); })
+      var items = DATA.items.filter(function (item) { return fromOrigin(item) && item.specs.some(function (s) { return s.classSpec === label && shown(item, s); }); })
         .sort(function (a, b) { return slotOrder(a.slot) - slotOrder(b.slot) || (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' }); });
       if (!items.length) { holder.appendChild(el('p', { class: 'muted', text: 'Aucun objet.' })); return; }
       var rows = items.map(function (item) {
@@ -911,30 +1025,31 @@
         var objet = piece
           ? el('td', { 'data-sort': item.name || '' }, [itemLink(item.itemId, item.name), el('span', { class: 'muted', text: ' → ' }), itemLink(piece.itemId, piece.name)])
           : itemCell(item.itemId, item.name);
-        return el('tr', {}, [objet, el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot }), statutCell(item, spec), gainCell]);
+        return el('tr', {}, [objet, el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot })].concat(originCells(item), [statutCell(item, spec), gainCell]));
       });
       var title = el('h2', { text: label + ' (' + items.length + ')' });
       title.style.color = classColor[label.split(' ')[0]] || '';
-      holder.appendChild(foldable(el('div', { class: 'card' }, [title, detailTable(table(['Objet', 'Emplacement', 'Statut', 'Gain (DPS)'], rows), ['', '', '', 'r'])]), 'objets-spec'));
+      holder.appendChild(foldable(el('div', { class: 'card' }, [title, detailTable(table(['Objet', 'Emplacement', 'Raid', 'Boss', 'Statut', 'Gain (DPS)'], rows), ['', '', '', '', '', 'r'])]), 'objets-spec'));
     }
     function roleGrid(role) {
       var rows = DATA.items.filter(function (item) {
-        return item.specs.some(function (spec) { return role.specs.indexOf(spec.classSpec) !== -1 && shown(item, spec); });
+        return fromOrigin(item) && item.specs.some(function (spec) { return role.specs.indexOf(spec.classSpec) !== -1 && shown(item, spec); });
       }).sort(function (a, b) {
         return slotOrder(a.slot) - slotOrder(b.slot) || (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' });
       }).map(function (item) {
         var bySpec = {};
         item.specs.forEach(function (spec) { bySpec[spec.classSpec] = spec; });
-        return el('tr', {}, [itemCell(item.itemId, item.name), el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot })].concat(role.specs.map(function (label) {
+        return el('tr', {}, [itemCell(item.itemId, item.name), el('td', { 'data-sort': String(slotOrder(item.slot)), text: item.slot })].concat(originCells(item), role.specs.map(function (label) {
           var spec = bySpec[label];
           return shown(item, spec) ? statutCell(item, spec) : el('td', {});
         })));
       });
       if (!rows.length) { return null; }
-      var grid = table(['Objet', 'Emplacement'].concat(role.specs), rows);
+      var grid = table(['Objet', 'Emplacement', 'Raid', 'Boss'].concat(role.specs), rows);
       // Spec headers on their WoW class colour, like the Roster Classe cells; the colour names the class, so only the spec is written.
-      Array.prototype.slice.call(grid.querySelectorAll('th'), 2).forEach(function (th) { specFill(th, th.textContent); });
-      return grid;
+      Array.prototype.slice.call(grid.querySelectorAll('th'), 4).forEach(function (th) { specFill(th, th.textContent); });
+      // Objet, Emplacement, Raid and Boss stay visible while the spec columns scroll.
+      return freezeColumns(grid, 4);
     }
     fill();
   }

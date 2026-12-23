@@ -135,7 +135,8 @@ function buildRaiderPortalData_(spreadsheet) {
     raids: raids,
     bisTokens: portalJsonProperty_(BIS_TOKENS_PROPERTY),
     bisOffHands: portalJsonProperty_(BIS_OFF_HANDS_PROPERTY),
-    bisSources: portalJsonProperty_(BIS_SOURCES_PROPERTY)
+    bisSources: portalJsonProperty_(BIS_SOURCES_PROPERTY),
+    itemOrigins: portalJsonProperty_(RAID_LOOT_ORIGINS_PROPERTY)
   };
 }
 

@@ -35,9 +35,8 @@
       fixtures.cases.forEach(function (entry) {
         var inputs = entry.inputs;
         var expected = entry.expected;
-        var isTank = inputs.role === ROLE_DISPLAY.Tank.value;
         var bisRatio = bisRatio_(inputs.tierPresence, inputs.tierMax, inputs.bisLoots);
-        var impactScore = impactScore_(inputs.tierPresence, inputs.tierMax, inputs.parse, inputs.impactLoots, isTank, inputs.statut, inputs.gainDps);
+        var impactScore = impactScore_(inputs.tierPresence, inputs.tierMax, inputs.parse, inputs.impactLoots, inputs.statut, inputs.gainDps);
 
         equal(bisRatio, expected.bisRatio, entry.name + ' bisRatio');
         equal(impactScore, expected.impactScore, entry.name + ' impactScore');
@@ -90,7 +89,7 @@
         var gainTable = TracerHarness.getRows('_Listes')[1][LISTS_LAYOUT.impactGainColumn];
         contains(gainTable, "FILTER(HSTACK('Objets Caster DPS'!$A$4:$A$1000&\"|Mage|Givre\"", 'gain table keys Objet|Classe|Spé');
         contains(gainTable, "='IMPACT'".replace(/'/g, '"'), 'gain table keeps IMPACT rows only');
-        equal(gainTable.split('FILTER(HSTACK(').length - 1, SPEC_COLUMNS.filter(function (spec) { return spec.role !== 'Tank'; }).length, 'one FILTER per non-tank spec column');
+        equal(gainTable.split('FILTER(HSTACK(').length - 1, SPEC_COLUMNS.length, 'one FILTER per spec column, tanks included');
         var ranking = TracerHarness.getRows(RANKING_TAB_NAME);
         equal(ranking[0].slice(0, 8).join('|'), 'Objet (ID)|Objet|1er|2e|3e|4e|5e', 'ranking headers');
         contains(ranking[1][0], "SORT(UNIQUE(FILTER('_Listes'!$V$2:$V$" + LISTS_LAYOUT.rowCount, 'item list from the gain table');
@@ -98,7 +97,7 @@
         var first = ranking[1][2];
         var fifth = ranking[1][6];
         contains(first, "XLOOKUP(i&\"|\"&'Roster'!$C$2:$C$201&\"|\"&'Roster'!$D$2:$D$201", 'gain looked up by item and Classe|Spé');
-        contains(first, "'Roster'!$E$2:$E$201=\"Tank\"", 'tanks have no Impact');
+        equal(first.indexOf('Tank'), -1, 'tanks are ranked like every role');
         contains(first, "('Roster'!$G$2:$G$201/'Roster'!$H$2:$H$201)*IF(ISNUMBER(p)*(p<>0),p,1)", 'presence ratio × parse');
         contains(first, "s,IF((g=\"\")+(b=\"\")+o,\"\",b*g/('Roster'!$J$2:$J$201+1))", '× gain in DPS / (Loots Impact + 1), like scores.js');
         contains(first, "o,ISNUMBER(XMATCH(n&\"|\"&i,'_Listes'!$X$2:$X$" + LISTS_LAYOUT.rowCount + '))', 'a raider who already received the item is left out');
@@ -219,8 +218,8 @@
         equal(rows[0][6], 'Présence palier', 'first calculated column appended at G');
       });
 
-      equal(impactScore_(3, 3, '80', 1, false, 'IMPACT', 10), 5, 'text parse counts as 1, like the sheet');
-      equal(impactScore_(2, 4, 80, 1, false, 'IMPACT', 25), 500, 'tier presence 2/4, parse 80, 25 DPS, 1 Impact loot gives 500');
+      equal(impactScore_(3, 3, '80', 1, 'IMPACT', 10), 5, 'text parse counts as 1, like the sheet');
+      equal(impactScore_(2, 4, 80, 1, 'IMPACT', 25), 500, 'tier presence 2/4, parse 80, 25 DPS, 1 Impact loot gives 500');
 
       withHarness(function () {
         TABS.forEach(function (tab) {

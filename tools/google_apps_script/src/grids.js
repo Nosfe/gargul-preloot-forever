@@ -46,10 +46,10 @@ function buildOwnedItemTableRequest_(listsSheetId, argSeparator) {
   };
 }
 
-// _Listes T2: one row per Objets row and non-tank spec with Statut IMPACT: Objet|Classe|Spé, gain in DPS (empty = 0), Objet (ID), Objet.
+// _Listes T2: one row per Objets row and spec (tanks included) with Statut IMPACT: Objet|Classe|Spé, gain in DPS (empty = 0), Objet (ID), Objet.
 function buildImpactGainTableRequest_(listsSheetId, argSeparator) {
   var parts = [];
-  ITEM_TABS.filter(function (itemTab) { return itemTab.role !== 'Tank'; }).forEach(function (itemTab) {
+  ITEM_TABS.forEach(function (itemTab) {
     var sheet = "'" + itemTab.name + "'!";
     var range = function (column) {
       var letter = columnLetter_(column);

@@ -11,6 +11,7 @@
 <script src="../src/roster.js"></script>
 <script src="../src/scores.js"></script>
 <script src="../src/snapshot.js"></script>
+<script src="../src/raidloot.js"></script>
 <script src="../src/ledger.js"></script>
 <script src="../src/attendance.js"></script>
 <script>
@@ -150,6 +151,22 @@
       });
 
       withHarness(function () {
+        // A tier token set BIS by hand in Objets is looted CLASS_BOUND: it stays out of the BiS ratio.
+        seedCoreTabs_();
+        setAnaFrostStatuts_();
+        var spreadsheet = SpreadsheetApp.getActive();
+        var casterSpecs = SPEC_COLUMNS.filter(function (spec) { return spec.role === 'Caster DPS'; });
+        var column = OBJETS_FIRST_SPEC_COLUMN + 2 * casterSpecs.map(function (spec) { return spec.label; }).indexOf('Mage Givre');
+        var casterId = spreadsheet.getSheetByName('Objets Caster DPS').getSheetId();
+        writeCells_(casterId, 5, 0, [279025, 'Corrupted Chestguard of the Sentinel', 'Torse']);
+        writeCells_(casterId, 5, column, ['BIS']);
+        var treatmentFor = buildTreatmentLookup_(spreadsheet);
+        equal(treatmentFor('Ana', 279025, 0, 'BIS'), 'CLASS_BOUND', 'a token marked BIS is looted CLASS_BOUND');
+        equal(treatmentFor('Ana', 777, 0, ''), 'BIS', 'an ordinary BIS item stays BIS');
+        equal(lootTreatment_(279025, 'ALT'), 'ALT', 'a token marked ALT stays ALT');
+      });
+
+      withHarness(function () {
         // A row typed by hand in Awards gets its Traitement from Objets, even over a typed value.
         seedCoreTabs_();
         setAnaFrostStatuts_();
@@ -180,20 +197,27 @@
         writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW - 1, anaStart, ['2026-10-22', 'Bâton ancien', 777, 'ALT', 5]);
         writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW, anaStart, ['2026-10-22', 'Anneau céleste', 888, 'IMPACT', 5]);
         writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW + 1, anaStart, ['2026-10-22', 'Jeton', 999, 'CLASS_BOUND', 5]);
+        writeCells_(awards.getSheetId(), AWARDS_FIRST_ROW + 2, anaStart, ['2026-10-23', 'Anneau céleste', 888, 'BIS', 5]);
         setAnaFrostStatuts_();
         var changes = listAwardTreatmentChanges_(spreadsheet);
-        equal(changes.map(function (c) { return c.winner + ':' + c.itemName + ':' + c.from + '>' + c.to; }).join(','), 'Ana:Bâton ancien:ALT>BIS',
-          'only rows whose Traitement differs from Objets are listed');
-        equal(awardRowsForWinner_('Ana').map(function (row) { return row.cells[AWARDS_TREATMENT_OFFSET]; }).join(','), 'ALT,IMPACT,CLASS_BOUND',
+        equal(changes.map(function (c) { return c.winner + ':' + c.itemName + ':' + c.from + '>' + c.to; }).join(','),
+          'Ana:Bâton ancien:ALT>BIS,Ana:Anneau céleste:BIS>IMPACT', 'only rows whose Traitement differs from Objets are listed');
+        equal(awardRowsForWinner_('Ana').map(function (row) { return row.cells[AWARDS_TREATMENT_OFFSET]; }).join(','), 'ALT,IMPACT,CLASS_BOUND,BIS',
           'listing writes nothing');
-        contains(describeAwardTreatmentChanges_(changes), 'Ana — Bâton ancien : ALT → BIS', 'the confirmation shows each change');
-        contains(describeAwardTreatmentChanges_(changes), 'OS', 'the confirmation warns about off-spec loots');
-        applyAwardTreatmentChanges_(spreadsheet, changes);
-        equal(awardRowsForWinner_('Ana').map(function (row) { return row.cells[AWARDS_TREATMENT_OFFSET]; }).join(','), 'BIS,IMPACT,CLASS_BOUND',
-          'applying writes the listed Traitements only');
-        equal(listAwardTreatmentChanges_(SpreadsheetApp.getActive()).length, 0, 'nothing left to update afterwards');
-        var many = []; for (var i = 0; i < 45; i += 1) { many.push({ winner: 'X', itemName: 'I' + i, from: '', to: 'ALT' }); }
-        contains(describeAwardTreatmentChanges_(many), '… et 5 autre(s).', 'long lists are cut at 40 lines');
+        var dialog = buildAwardTreatmentDialogHtml_(changes);
+        contains(dialog, '<option value="BIS" selected>BIS (Objets)</option>', 'each loot defaults to the Objets Traitement');
+        contains(dialog, '<option value="ALT">ALT (Awards)</option>', 'the Awards Traitement is marked so it can be kept');
+        contains(dialog, 'Tout garder Awards', 'a button keeps every Awards Traitement');
+        var choices = changes.map(function (c) { return { row: c.row, column: c.column, winner: c.winner, itemID: c.itemID, from: c.from, to: c.to }; });
+        choices[0].to = 'ALT';
+        choices[1].to = 'CLASS_BOUND';
+        choices.push({ row: changes[0].row, column: changes[0].column, winner: 'Ana', itemID: 777, from: 'BIS', to: 'IMPACT' });
+        equal(applyAwardTreatmentChoices_(spreadsheet, choices), '1 traitement(s) mis à jour, 1 gardé(s) comme dans Awards, 1 ignoré(s) car la ligne Awards a changé entre-temps.',
+          'the summary counts written, kept and stale choices');
+        equal(awardRowsForWinner_('Ana').map(function (row) { return row.cells[AWARDS_TREATMENT_OFFSET]; }).join(','), 'ALT,IMPACT,CLASS_BOUND,CLASS_BOUND',
+          'each loot gets the Traitement chosen for it: kept ALT, CLASS_BOUND instead of the Objets IMPACT; a stale choice writes nothing');
+        applyAwardTreatmentChanges_(SpreadsheetApp.getActive(), listAwardTreatmentChanges_(SpreadsheetApp.getActive()));
+        equal(listAwardTreatmentChanges_(SpreadsheetApp.getActive()).length, 0, 'nothing left to update once every row follows Objets');
       });
 
       withHarness(function () {

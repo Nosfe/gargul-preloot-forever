@@ -9,6 +9,7 @@
 <script src="../src/setup.js"></script>
 <script src="../src/grids.js"></script>
 <script src="../src/scores.js"></script>
+<script src="../src/raidloot.js"></script>
 <script src="../src/snapshot.js"></script>
 <script src="../src/raids.js"></script>
 <script src="../src/menu.js"></script>
@@ -300,10 +301,10 @@
         var bearAsDps = '';
         try { classSpecLabel_('Druide', 'Combat farouche (ours)', 'DPS'); } catch (error) { bearAsDps = error.message; }
         contains(bearAsDps, 'incompatible', 'bear spec with DPS role rejected');
-        var tank = raiders_({ role: ROLE_DISPLAY.Tank.value, class: 'Guerrier', spec: 'Protection' }).raiders[0];
+        var tank = raiders_({ raiderKey: 'Tom', role: ROLE_DISPLAY.Tank.value, class: 'Guerrier', spec: 'Protection' }).raiders[0];
         equal(tank.role, 'TANK', 'tank exported');
 
-        // Snapshot v3: full Impact score per item for each raider whose spec has IMPACT; none for tanks.
+        // Snapshot v3: full Impact score per item for each raider whose spec has IMPACT, tanks included.
         var zoe = raiders_({}).raiders[0];
         var scored = addImpactScores_([
           { itemID: 12, specs: [{ classSpec: 'Mage Feu', statut: 'IMPACT', gainDps: 50 }, { classSpec: 'Guerrier Protection', statut: 'IMPACT', gainDps: 50 }] },
@@ -311,7 +312,7 @@
           { itemID: 14, specs: [{ classSpec: 'Mage Feu', statut: 'IMPACT', gainDps: null }] },
           { itemID: 15, specs: [{ classSpec: 'Mage Givre', statut: 'IMPACT', gainDps: 50 }] }
         ], [zoe, tank]);
-        deepEqual(scored[0].impactScores, [{ raiderKey: 'Zoe', score: 625 }], 'IMPACT spec: (2/4) × 50 × 50 DPS / 2; tank gets none');
+        deepEqual(scored[0].impactScores, [{ raiderKey: 'Zoe', score: 625 }, { raiderKey: 'Tom', score: 625 }], 'IMPACT spec: (2/4) × 50 × 50 DPS / 2; the tank is scored the same way');
         deepEqual(scored[1].impactScores, [], 'BIS Statut: no Impact score');
         deepEqual(scored[2].impactScores, [{ raiderKey: 'Zoe', score: 0 }], 'empty gain counts as 0');
         deepEqual(scored[3].impactScores, [], 'other spec: no Impact score');
@@ -323,6 +324,9 @@
         contains(items_([12.5, 'X', 'Doigt', 'IMPACT', 0.1]).errors.join(' '), 'Objet (ID) invalide', 'non-integer itemID rejected');
         contains(items_([12, 'X', 'Doigt', 'IMPACT', 'abc']).errors.join(' '), 'gain non numérique', 'non-numeric gain rejected');
         equal(items_([12, 'X', 'Doigt', 'IMPACT', '']).items[0].specs[0].gainDps, null, 'blank gain exported as null');
+        equal(withLootTreatments_(items_([279025, 'Jeton', 'Torse', 'BIS', '']).items)[0].specs[0].statut, 'CLASS_BOUND',
+          'a tier token marked BIS goes to the addon as CLASS_BOUND');
+        equal(withLootTreatments_(items_([12, 'X', 'Doigt', 'BIS', '']).items)[0].specs[0].statut, 'BIS', 'an ordinary BIS item stays BIS');
         var dup = buildSnapshotItems_([
           { role: 'Caster DPS', rows: [[], [], [], [12, 'X', 'Doigt', 'IMPACT', 0.1], [12, 'X', 'Doigt', 'BIS', 0.2]] }
         ]);

@@ -137,6 +137,9 @@ nav button.active, header .header-tab.active { font-weight: bold; color: var(--a
 .card-head .title-group { display: flex; align-items: center; gap: 12px; }
 .card-head .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .card-head .combo, .card-head .toggle { margin: 0; }
+/* Filters on several lines (Objets: role and spec, then raid, boss, item and the checkbox). */
+.card-head .filter-rows { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.card-head .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .card-head label.check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; user-select: none; }
 .card-head label.check input { margin: 0; accent-color: var(--accent); cursor: pointer; }
 /* Bloc repliable : un clic sur le titre le réduit à sa ligne de titre, un autre le déplie. */
@@ -160,6 +163,16 @@ main th, main td { padding: 6px 8px; text-align: left; white-space: nowrap; bord
 main th { position: sticky; top: 0; font-weight: 600; color: #fff; background: var(--accent-strong); }
 main tbody tr:hover td { background-color: var(--surface-3); }
 th.sortable { cursor: pointer; user-select: none; }
+/* Colonnes figées (freezeColumns) : elles restent en place quand le tableau défile sur le côté. */
+main table.freeze .frozen { position: sticky; }
+main table.freeze td.frozen { z-index: 1; background-color: var(--surface); }
+main table.freeze th.frozen { z-index: 3; }
+main table.freeze tbody tr:hover td.frozen { background-color: var(--surface-3); }
+main table.freeze .frozen-edge { box-shadow: 6px 0 6px -4px rgba(0, 0, 0, .45); }
+/* Masque la marge intérieure de la carte à gauche de la 1re colonne, où passaient les colonnes qui défilent. */
+main table.freeze .frozen-first { box-shadow: -24px 0 0 var(--surface); }
+/* Le titre d'une carte qui défile sur le côté reste en place, comme les colonnes figées. */
+.card > h2 { position: sticky; left: 0; }
 th[data-dir="asc"]::after { content: ' \25B2'; }
 th[data-dir="desc"]::after { content: ' \25BC'; }
 td.num { font-family: var(--font-numbers); text-align: right; font-variant-numeric: tabular-nums; }
@@ -195,6 +208,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 .combo.open ul { display: block; }
 .combo li { padding: 5px 8px; white-space: nowrap; cursor: pointer; }
 .combo li.hl { background: var(--surface-3); }
+/* Intertitre de groupe (Raid 1, Raid 2...) : non cliquable. */
+.combo li.group { padding: 6px 8px 2px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-muted); cursor: default; border-top: 1px solid var(--line); }
+.combo li.group:first-child { border-top: 0; }
 
 /* 9. Grille de cartes d'objet --------------------------------------------- */
 .item-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
